@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.9.2
+- **Fix – alarm card after a Home Assistant restart:** when the browser reconnected before Reliable Notify had been loaded again, the frontend's automatic re-subscription failed (`unknown command`) and was dropped silently. Open alarm cards (e.g. on a wall tablet) kept showing the state from before the restart and received no new alarms until the page was reloaded. The card now subscribes again after every reconnect and retries (2 s, 5 s, 10 s, 30 s, then every 60 s) until Reliable Notify answers; the alarms shown so far stay visible meanwhile. A failed first subscription is retried the same way.
+
 ## 3.9.1
 - Automation check: the package folders are listed in a worker thread. Home Assistant reported a blocking `scandir` call in the event loop during a scan (since the package scan was added).
 - Applying a proposal no longer refuses actions just because their text contains `*`, `&` or `#` (e.g. `{{ value * price }}` or a title `**Info**`): the YAML scanner now detects real comments, anchors and aliases.
