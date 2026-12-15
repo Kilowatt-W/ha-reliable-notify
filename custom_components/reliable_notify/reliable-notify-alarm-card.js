@@ -1,7 +1,9 @@
-/* Reliable Notify Alarm Card 3.9.1 — open incidents for every dashboard (residents). No external dependencies. */
-import { rnTranslate, rnLanguage, rnIcon, rnValueLabel, rnPageLanguage } from './reliable-notify-card.js?v=3.9.1';
+/* Reliable Notify Alarm Card 3.9.2 — open incidents for every dashboard (residents). No external dependencies. */
+import { rnTranslate, rnLanguage, rnIcon, rnValueLabel, rnPageLanguage } from './reliable-notify-card.js?v=3.9.2';
 
 const RN_ALARM_PRIORITIES=['info','warning','critical'];
+// Seconds between new subscription attempts while Reliable Notify is not loaded yet (e.g. during an HA restart).
+const RN_ALARM_RETRY=[2,5,10,30,60];
 const RN_ALARM_STYLES=`
   :host{display:block}
   ha-card{padding:8px;display:flex;flex-direction:column;gap:8px;background:none;box-shadow:none;border:none}
@@ -68,22 +70,47 @@ class ReliableNotifyAlarmCard extends HTMLElement {
       confirm_acknowledge:c.confirm_acknowledge!==false,compact:c.compact===true,collapse_from:collapse};
     this._expanded=false;this._openTexts=new Set();
     if(!this.shadowRoot)this.attachShadow({mode:'open'});
-    this._unsubscribe();this._data=null;
+    this._stopRetry();this._retries=0;this._unsubscribe();this._data=null;
     if(this._hass)this._subscribe();else this.render();
   }
   set hass(value){
     const first=!this._hass;
     const language=this._hass&&rnLanguage(this._hass)!==rnLanguage(value);
     this._hass=value;
+    this._watchConnection();
     if(first)this._subscribe();else if(language)this.render();
   }
   connectedCallback(){
+    this._watchConnection();
     if(this._hass&&!this._unsub)this._subscribe();
     if(!this._timer)this._timer=setInterval(()=>this.render(),60000); // keeps "since"/snooze texts current
   }
   disconnectedCallback(){
-    clearInterval(this._timer);this._timer=null;this._unsubscribe();
+    clearInterval(this._timer);this._timer=null;this._stopRetry();this._unwatchConnection();this._unsubscribe();
   }
+  _watchConnection(){
+    const connection=this._hass?.connection;
+    if(!this.isConnected||!connection?.addEventListener||this._watched===connection)return;
+    this._unwatchConnection();
+    this._onReady=this._onReady||(()=>this._resubscribe());
+    connection.addEventListener('ready',this._onReady);this._watched=connection;
+  }
+  _unwatchConnection(){
+    if(this._watched?.removeEventListener)this._watched.removeEventListener('ready',this._onReady);
+    this._watched=null;
+  }
+  _resubscribe(){
+    // After a reconnect (HA restart) the frontend re-sends each subscription once and silently drops it if that fails,
+    // which happens while Reliable Notify is still loading. The card would then keep the old alarms without updates.
+    this._stopRetry();this._retries=0;this._unsubscribe();this._subscribe();
+  }
+  _scheduleRetry(){
+    if(this._retry||!this.isConnected||!this._config)return;
+    const delay=RN_ALARM_RETRY[Math.min(this._retries||0,RN_ALARM_RETRY.length-1)];
+    this._retries=(this._retries||0)+1;
+    this._retry=setTimeout(()=>{this._retry=null;this._subscribe();},delay*1000);
+  }
+  _stopRetry(){clearTimeout(this._retry);this._retry=null;}
   t(text,values={}){return rnTranslate(this._hass,text,values);}
   _filters(){
     const c=this._config,filters={type:'reliable_notify/subscribe_incidents',min_priority:c.min_priority,include_acknowledged:c.show_acknowledged};
@@ -97,7 +124,8 @@ class ReliableNotifyAlarmCard extends HTMLElement {
     try{
       // Live updates from the integration; no polling of the incident list.
       this._unsub=await this._hass.connection.subscribeMessage(message=>{this._data=message;this._error=null;this.render();},this._filters());
-    }catch(error){this._error=error;this.render();}
+      this._retries=0;
+    }catch(error){this._error=error;this.render();this._scheduleRetry();}
     finally{this._subscribing=false;}
   }
   _unsubscribe(){

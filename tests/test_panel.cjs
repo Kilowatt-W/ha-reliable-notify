@@ -656,6 +656,46 @@ test('alarm card options: compact, acknowledged state, admin escalation and inva
   card.remove();
 });
 
+test('alarm card subscribes again after HA restarts and retries until Reliable Notify is loaded',async()=>{
+  const dom=new JSDOM('<body></body>',{runScripts:'outside-only',url:'https://ha.test/'});
+  const alarm=readFileSync('custom_components/reliable_notify/reliable-notify-alarm-card.js','utf8').replace(/^import .*;$/m,'')
+    .replace('const RN_ALARM_RETRY=[2,5,10,30,60];','const RN_ALARM_RETRY=[0.01];');
+  dom.window.eval(readFileSync('custom_components/reliable_notify/reliable-notify-card.js','utf8').replace(/^export /gm,'')+'\n'+alarm);
+  const now=Date.now()/1000,band=(key,title)=>({dedup_key:key,title,text:'',priority:'critical',state:'active',opened_at:now,escalation_step:0,escalation_steps:0});
+  const listeners={},log=[];let loaded=true,payload={permissions:{},incidents:[band('alt','Alter Alarm')]};
+  const connection={
+    addEventListener:(type,cb)=>{(listeners[type]=listeners[type]||[]).push(cb);},
+    removeEventListener:(type,cb)=>{listeners[type]=(listeners[type]||[]).filter(f=>f!==cb);},
+    subscribeMessage:async callback=>{
+      if(!loaded){log.push('unknown');throw {code:'unknown_command',message:'Unknown command.'};}
+      log.push('subscribed');callback(payload);return ()=>{log.push('closed');};
+    }};
+  const hass={language:'de',user:{is_admin:false},callWS:async()=>({}),connection};
+  const card=dom.window.document.createElement('reliable-notify-alarm-card');
+  dom.window.document.body.append(card);
+  card.setConfig({});card.hass=hass;card.hass={...hass};await tick();
+  assert.equal(listeners.ready.length,1);  // one listener, also when hass is set again
+  assert.match(card.shadowRoot.textContent,/Alter Alarm/);
+  // HA restarts: the socket is back before Reliable Notify has been set up again.
+  loaded=false;payload={permissions:{},incidents:[band('neu','Neuer Alarm')]};
+  listeners.ready.forEach(cb=>cb());await tick();
+  assert.deepEqual(log,['subscribed','closed','unknown']);
+  assert.match(card.shadowRoot.textContent,/Alter Alarm/);  // alarms stay visible while waiting
+  await new Promise(resolve=>dom.window.setTimeout(resolve,40));
+  assert.ok(log.filter(e=>e==='unknown').length>=2,'keeps retrying');
+  loaded=true;
+  await new Promise(resolve=>dom.window.setTimeout(resolve,40));
+  assert.equal(log.at(-1),'subscribed');
+  assert.match(card.shadowRoot.textContent,/Neuer Alarm/);
+  assert.equal(card.shadowRoot.querySelector('.error'),null);
+  const attempts=log.length;
+  await new Promise(resolve=>dom.window.setTimeout(resolve,40));
+  assert.equal(log.length,attempts);  // no further attempts once subscribed
+  card.remove();
+  assert.equal(listeners.ready.length,0);
+  assert.equal(log.at(-1),'closed');
+});
+
 test('compact alarm card: one row per alarm with short labelled buttons, description on tap, German and English',async()=>{
   const now=Date.now()/1000;
   const payload={permissions:{ack:true,snooze:true,escalate:false},incidents:[
