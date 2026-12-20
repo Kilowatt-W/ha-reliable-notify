@@ -80,7 +80,7 @@ test('settings render every section and logging uses seven level selectors',asyn
   const {panel,box}=setup({dashboard:{policies:{info:{max_attempts:8,base_seconds:30,max_delay:1800}},retention:{info:1},
     smart:{quiet_hours:{enabled:false,start:'22:00',end:'07:00',allow_priorities:['critical']},rate_limit_per_minute:10,digest_window_seconds:300}},statistics:{}});
   await panel.settings(box);
-  assert.equal(box.querySelectorAll('h2').length,6);
+  assert.equal(box.querySelectorAll('h2').length,7);
   for(const label of ['Telegram','SMTP','Companion-App','HA Notify','Webhook','ntfy','Gotify']){
     assert.equal(control(box,label).tagName,'SELECT');
     assert.equal(control(box,label).options.length,5);
@@ -200,6 +200,70 @@ test('direct target entry works in a fully rendered panel and follows HA languag
   panel.hass={...panel._hass,language:'en'};await tick();
   assert.ok(panel.shadowRoot.querySelector('#content input[placeholder="Unique name"]'));
   assert.equal([...panel.shadowRoot.querySelectorAll('nav button.active')][0].textContent,'Targets & people');
+});
+
+test('settings record direct notifications only when switched on and can delete that history',async()=>{
+  const external={enabled:false,retention_days:30,record_persistent:false,excluded:[]};
+  const {dom,panel,box,calls,plain}=setup({dashboard:{policies:{},retention:{},smart:{quiet_hours:{enabled:false,start:'22:00',end:'07:00',allow_priorities:['critical']},
+    rate_limit_per_minute:10,digest_window_seconds:300},external_history:external},statistics:{},clear_external_history:{deleted:12}});
+  await panel.settings(box);
+  const section=[...box.querySelectorAll('section')].find(s=>s.querySelector('h2')?.textContent==='Direkte Benachrichtigungen protokollieren');
+  assert.ok(section,'missing external history section');
+  assert.match(section.textContent,/Eigene Zustellungen erscheinen nicht doppelt/);
+  const enabled=control(section,'Aktiviert');assert.equal(enabled.type,'checkbox');assert.equal(enabled.checked,false);
+  enabled.click();control(section,'Aufbewahrung (Tage)').value='14';
+  click(section,'Speichern');await tick();
+  assert.deepEqual(plain(calls.find(c=>c.type==='reliable_notify/set_external_history').settings),
+    {enabled:true,retention_days:14,record_persistent:false,excluded:[]});
+  dom.window.confirm=()=>false;click(section,'Verlauf direkter Benachrichtigungen löschen');await tick();
+  assert.equal(calls.filter(c=>c.type==='reliable_notify/clear_external_history').length,0);
+  dom.window.confirm=()=>true;click(section,'Verlauf direkter Benachrichtigungen löschen');await tick();await tick();
+  assert.match(section.textContent,/12 Einträge gelöscht\./);
+});
+
+test('history shows Reliable Notify and direct notifications with sender, details and a way to migrate',async()=>{
+  const items=[
+    {source:'direct',id:5,occurred_at:1766200000,service:'notify.mobile_app_phone',targets:['notify.mobile_app_phone'],title:'Tür offen',
+     status:'called',origin_kind:'automation',origin_entity:'automation.door',origin_name:'Tür-Automation',origin_config_id:'171'},
+    {source:'reliable',id:9,occurred_at:1766100000,service:'telegram_bot.send_message',targets:['telegram_wolfgang'],title:'Brenner',status:'sent',priority:'info'}];
+  const summary={days:30,direct:1,reliable:1,recording:true,senders:[{origin_kind:'automation',origin_entity:'automation.door',
+    origin_name:'Tür-Automation',origin_config_id:'171',count:1,last_at:1766200000,services:['notify.mobile_app_phone']}]};
+  const detail={...items[0],message:'Haustür seit 10 Minuten offen',details:{tag:'door',actions:[{action:'OPEN',title:'Öffnen'}]},answer:null};
+  const {dom}=setup({timeline:{items,recording:true},external_summary:summary,external_detail:detail});
+  for(const [language,direct,counts] of [['de','Direkt','1 direkt gesendet, 1 über Reliable Notify'],['en','Direct','1 sent directly, 1 through Reliable Notify']]){
+    const card=dom.window.document.createElement('reliable-notify-card');card.config={};card.attachShadow({mode:'open'});
+    const calls=[];
+    card._hass={language,callWS:async msg=>{calls.push(msg);return structuredClone(({timeline:{items,recording:true},external_summary:summary,external_detail:detail})[msg.type.split('/')[1]]);}};
+    const host=dom.window.document.createElement('ha-card');card.shadowRoot.append(host);
+    const box=dom.window.document.createElement('div');host.append(box);
+    await card.loadTimeline(box,'all','');
+    assert.deepEqual(calls.map(c=>c.type),['reliable_notify/timeline','reliable_notify/external_summary']);
+    assert.match(box.textContent,new RegExp(counts));
+    const entries=[...box.querySelectorAll('button[data-source]')];
+    assert.deepEqual(entries.map(b=>b.dataset.source),['direct','reliable']);
+    assert.ok(entries[0].textContent.startsWith(direct));
+    assert.match(entries[0].textContent,/Tür-Automation/);
+    assert.equal(box.querySelector('a[href="/config/automation/edit/171"]')!==null,true);
+    entries[0].click();await tick();await tick();
+    assert.equal(calls.at(-1).type,'reliable_notify/external_detail');
+    assert.equal(calls.at(-1).notification_id,5);
+    const overlay=card.shadowRoot.querySelector('.rn-message-overlay');
+    assert.ok(overlay);assert.match(overlay.textContent,/Haustür seit 10 Minuten offen/);assert.match(overlay.textContent,/Öffnen/);
+    let navigated=null;card.addEventListener('rn-navigate',event=>{navigated=event.detail.section;});
+    const migrate=[...overlay.querySelectorAll('button')].find(b=>b.querySelector('ha-icon')?.getAttribute('icon')==='mdi:source-branch');
+    assert.ok(migrate);migrate.click();
+    assert.equal(navigated,'migration');
+  }
+});
+
+test('history says when direct notifications are not recorded',async()=>{
+  const {dom}=setup();
+  const card=dom.window.document.createElement('reliable-notify-card');card.config={};card.attachShadow({mode:'open'});
+  card._hass={language:'en',callWS:async msg=>msg.type.endsWith('/timeline')?{items:[],recording:false}:{days:30,direct:0,reliable:0,senders:[],recording:false}};
+  const box=dom.window.document.createElement('div');
+  await card.loadTimeline(box,'direct','');
+  assert.match(box.textContent,/Direct notifications are not being recorded/);
+  assert.match(box.textContent,/No notifications found/);
 });
 
 test('standalone card renders German and English without translating recipient aliases',async()=>{

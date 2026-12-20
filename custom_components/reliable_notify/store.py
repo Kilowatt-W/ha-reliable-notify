@@ -221,6 +221,16 @@ class QueueStore:
                 SELECT id FROM message_archive WHERE id NOT IN
                 (SELECT id FROM messages UNION SELECT id FROM dead_letters)
                 ORDER BY updated_at DESC,id DESC LIMIT -1 OFFSET 2000)""")
+            # 3.10.0: notifications sent past Reliable Notify (direct notify calls).
+            con.execute("""CREATE TABLE IF NOT EXISTS external_notifications (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, occurred_at REAL NOT NULL,
+                service TEXT NOT NULL, targets_json TEXT NOT NULL, title TEXT, message TEXT NOT NULL,
+                details_json TEXT NOT NULL DEFAULT '{}', tag TEXT,
+                origin_kind TEXT NOT NULL DEFAULT 'unknown', origin_entity TEXT, origin_name TEXT,
+                user_id TEXT, context_id TEXT, status TEXT NOT NULL DEFAULT 'called',
+                status_at REAL, answer TEXT)""")
+            con.execute("CREATE INDEX IF NOT EXISTS idx_external_time ON external_notifications(occurred_at)")
+            con.execute("CREATE INDEX IF NOT EXISTS idx_external_tag ON external_notifications(tag,occurred_at)")
             # Cap completed message bodies at 32 MiB even if individual
             # messages are unusually long. Pending/dead bodies are protected.
             con.execute("""DELETE FROM message_archive WHERE id IN (
@@ -937,6 +947,171 @@ class QueueStore:
                 WHERE id=?""",(identifier,)).fetchone()
             return dict(row) if row else None
         return await self._run(op)
+
+    # --- 3.10.0: notifications sent past Reliable Notify -------------------------------
+    @staticmethod
+    def _external_row(row, full=False):
+        item = dict(row)
+        item["targets"] = json.loads(item.pop("targets_json") or "[]")
+        details = json.loads(item.pop("details_json") or "{}")
+        if full:
+            item["details"] = details
+        else:
+            item.pop("message", None)
+            item["has_actions"] = bool(details.get("actions"))
+        item["source"] = "direct"
+        return item
+
+    @staticmethod
+    def _prune_external(con, now, retention_days, max_rows):
+        con.execute("DELETE FROM external_notifications WHERE occurred_at<?", (now - retention_days * 86400,))
+        con.execute("""DELETE FROM external_notifications WHERE id IN (
+            SELECT id FROM external_notifications ORDER BY occurred_at DESC,id DESC LIMIT -1 OFFSET ?)""",
+                    (max_rows,))
+
+    async def add_external(self, record, origin, context_id=None, retention_days=30, max_rows=2000, now=None):
+        """Store one direct notification; an older one with the same tag on the same target is replaced."""
+        now = time.time() if now is None else now
+        targets = list(record.get("targets") or [])
+        details = dict(record.get("details") or {})
+        tag = details.get("tag")
+        def op(con):
+            if tag:
+                for row_id, row_targets in con.execute(
+                        """SELECT id,targets_json FROM external_notifications
+                           WHERE tag=? AND status='called' AND occurred_at>=?""",
+                        (tag, now - 30 * 86400)).fetchall():
+                    if set(json.loads(row_targets or "[]")) & set(targets):
+                        con.execute("UPDATE external_notifications SET status='replaced',status_at=? WHERE id=?",
+                                    (now, row_id))
+            cursor = con.execute(
+                """INSERT INTO external_notifications(occurred_at,service,targets_json,title,message,details_json,
+                   tag,origin_kind,origin_entity,origin_name,user_id,context_id)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (now, record["service"], json.dumps(targets), record.get("title"), record.get("message") or "",
+                 json.dumps(details, ensure_ascii=False), tag, origin.get("kind") or "unknown",
+                 origin.get("entity_id"), origin.get("name"), origin.get("user_id"), context_id))
+            self._prune_external(con, now, retention_days, max_rows)
+            return cursor.lastrowid
+        return await self._run(op)
+
+    async def add_external_members(self, identifier, members):
+        """Member calls a notify group made for a recorded notification (shown at its entry)."""
+        def op(con):
+            row = con.execute("SELECT details_json FROM external_notifications WHERE id=?", (identifier,)).fetchone()
+            if row is None:
+                return False
+            details = json.loads(row[0] or "{}")
+            known = details.setdefault("members", [])
+            for member in members:
+                if member not in known and len(known) < 50:
+                    known.append(member)
+            con.execute("UPDATE external_notifications SET details_json=? WHERE id=?",
+                        (json.dumps(details, ensure_ascii=False), identifier))
+            return True
+        return await self._run(op)
+
+    async def clear_external_tag(self, targets, tag, now=None):
+        """clear_notification with a tag withdraws the matching notifications on those targets."""
+        now = time.time() if now is None else now
+        def op(con):
+            changed = 0
+            for row_id, row_targets in con.execute(
+                    "SELECT id,targets_json FROM external_notifications WHERE tag=? AND status='called'",
+                    (tag,)).fetchall():
+                if set(json.loads(row_targets or "[]")) & set(targets):
+                    con.execute("UPDATE external_notifications SET status='cleared',status_at=? WHERE id=?",
+                                (now, row_id))
+                    changed += 1
+            return changed
+        return await self._run(op)
+
+    async def answer_external(self, action, tag=None, by=None, window=24 * 3600, now=None):
+        """A tapped Companion button: marks the newest direct notification that offered it."""
+        now = time.time() if now is None else now
+        if not action:
+            return None
+        def op(con):
+            rows = con.execute(
+                """SELECT id,details_json,tag FROM external_notifications
+                   WHERE occurred_at>=? AND status IN ('called','answered') ORDER BY occurred_at DESC,id DESC
+                   LIMIT 200""", (now - window,)).fetchall()
+            for row_id, details_json, row_tag in rows:
+                if tag and row_tag != tag:
+                    continue
+                offered = [entry.get("action") for entry in json.loads(details_json or "{}").get("actions", [])]
+                if action in offered:
+                    con.execute("""UPDATE external_notifications SET status='answered',status_at=?,answer=?
+                                   WHERE id=?""", (now, (action + (" · " + by if by else ""))[:200], row_id))
+                    return row_id
+            return None
+        return await self._run(op)
+
+    async def external_detail(self, identifier):
+        def op(con):
+            con.row_factory = sqlite3.Row
+            row = con.execute("SELECT * FROM external_notifications WHERE id=?", (identifier,)).fetchone()
+            return self._external_row(row, full=True) if row else None
+        return await self._run(op)
+
+    async def timeline(self, source="all", search="", limit=75):
+        """Archive (Reliable Notify) and direct notifications, newest first."""
+        limit = min(200, max(1, int(limit)))
+        def op(con):
+            con.row_factory = sqlite3.Row
+            items = []
+            if source in ("all", "reliable"):
+                for row in con.execute("""
+                        SELECT id,title,target,action,priority,status,created_at,message_type,retention_days
+                        FROM message_archive
+                        WHERE (? = '' OR instr(lower(message),lower(?)) > 0
+                               OR instr(lower(coalesce(title,'')),lower(?)) > 0)
+                        ORDER BY created_at DESC,id DESC LIMIT ?""", (search, search, search, limit)):
+                    item = dict(row)
+                    item.update(source="reliable", service=item["action"], targets=[item["target"]],
+                                occurred_at=item["created_at"])
+                    items.append(item)
+            if source in ("all", "direct"):
+                for row in con.execute("""
+                        SELECT id,occurred_at,service,targets_json,title,details_json,tag,origin_kind,
+                               origin_entity,origin_name,user_id,status,status_at,answer
+                        FROM external_notifications
+                        WHERE (? = '' OR instr(lower(message),lower(?)) > 0
+                               OR instr(lower(coalesce(title,'')),lower(?)) > 0)
+                        ORDER BY occurred_at DESC,id DESC LIMIT ?""", (search, search, search, limit)):
+                    items.append(self._external_row(row))
+            items.sort(key=lambda item: item["occurred_at"], reverse=True)
+            return items[:limit]
+        return await self._run(op)
+
+    async def external_summary(self, days=30, now=None, limit=20):
+        """Who sends past Reliable Notify, most frequent first (migration candidates)."""
+        now = time.time() if now is None else now
+        def op(con):
+            con.row_factory = sqlite3.Row
+            since = now - days * 86400
+            total = con.execute("SELECT COUNT(*) FROM external_notifications WHERE occurred_at>=?",
+                                (since,)).fetchone()[0]
+            reliable = con.execute("SELECT COUNT(*) FROM message_archive WHERE created_at>=?",
+                                   (since,)).fetchone()[0]
+            senders = [dict(row) for row in con.execute("""
+                SELECT origin_kind,origin_entity,MAX(origin_name) AS origin_name,COUNT(*) AS count,
+                       MAX(occurred_at) AS last_at,GROUP_CONCAT(DISTINCT service) AS services
+                FROM external_notifications WHERE occurred_at>=?
+                GROUP BY origin_kind,origin_entity ORDER BY count DESC,last_at DESC LIMIT ?""", (since, limit))]
+            for sender in senders:
+                sender["services"] = sorted((sender["services"] or "").split(","))
+            return {"days": days, "direct": total, "reliable": reliable, "senders": senders}
+        return await self._run(op)
+
+    async def clear_external(self):
+        return await self._run(lambda con: con.execute("DELETE FROM external_notifications").rowcount)
+
+    async def prune_external(self, retention_days=30, max_rows=2000, now=None):
+        now = time.time() if now is None else now
+        def op(con):
+            self._prune_external(con, now, retention_days, max_rows)
+        await self._run(op)
 
     async def count(self):
         return await self._run(lambda con: con.execute("SELECT COUNT(*) FROM messages WHERE expires_at IS NULL OR expires_at>?", (time.time(),)).fetchone()[0])

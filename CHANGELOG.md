@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.10.0
+- **History of all notifications (optional, off by default).** *Settings → Record direct notifications* records also the notifications that bypass Reliable Notify – every `notify.*` call from automations, scripts, the UI or other integrations, optionally also `persistent_notification.create`. *Messages → History of all notifications* shows them next to the Reliable Notify archive in one timeline, with a source filter (*All / Reliable Notify / Direct*), search, the sender (automation, script, user) and a detail view (text, targets, tag/channel/group, buttons).
+- *Who sends directly* lists the senders of the last 30 days by count, with a link to the automation in the HA editor and to the automation migration – the unprotected notifications (no retries, no delivery check) to move to Reliable Notify. Counts "sent directly / through Reliable Notify" for 30 days.
+- Status of direct notifications: called, replaced (same `tag`), cleared (`clear_notification`), answered (Companion button tapped). A call to a notify group is one entry; the member calls the group makes are listed there as *Group members*.
+- Reliable Notify's own deliveries never appear twice (own context per delivery; member calls of a legacy notify group inherit the marker), neither do its notify entities, `notify.reliable_*` services, Companion commands or its own bell entries. Excluded actions/entities, retention 1–365 days (default 30), at most 2000 entries; only whitelisted display fields are stored, links without query/fragment. *Delete history of direct notifications* in the settings. German/English.
+- Only reads the `call_service` event; calls are never changed or delayed.
+
 ## 3.9.2
 - **Fix – alarm card after a Home Assistant restart:** when the browser reconnected before Reliable Notify had been loaded again, the frontend's automatic re-subscription failed (`unknown command`) and was dropped silently. Open alarm cards (e.g. on a wall tablet) kept showing the state from before the restart and received no new alarms until the page was reloaded. The card now subscribes again after every reconnect and retries (2 s, 5 s, 10 s, 30 s, then every 60 s) until Reliable Notify answers; the alarms shown so far stay visible meanwhile. A failed first subscription is retried the same way.
 

@@ -24,6 +24,7 @@ The optional default notify entity can remain empty; unaddressed messages are st
 | Escalations | Signed Telegram/Companion **acknowledge**, **snooze 15 min**, **escalate** buttons; no untrusted unsigned callbacks |
 | Smart | Quiet hours, digest grouping, deduplication and per-destination attempt limits |
 | Data lifecycle | Configurable archive retention by type, delete-after-send, 2000-entry/32MiB cap on completed message bodies |
+| History | Optional history of **all** notifications: direct `notify.*` calls that bypass Reliable Notify are recorded with their sender (automation, script, user) next to the archive, so unprotected senders can be migrated |
 | Health | Queue age, transport failure counts, media/DB use, integrity check and passive WAL checkpoint |
 | Backup | Online SQLite-consistent backups with integrity verification and configurable retention |
 | Administration | Full HA sidebar panel **Reliable Notify** with staging, archives, people/routes, incident wizard, simulator, statistics and settings |

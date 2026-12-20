@@ -1,5 +1,5 @@
-/* Reliable Notify Admin Panel 3.9.2 — no external CDN/dependencies. */
-import { rnTranslate, rnLanguage, rnIcon, rnDecorate, rnValueLabel, rnSlug, rnRouteLabel, RN_UI_STYLES, RN_SECTIONS } from './reliable-notify-card.js?v=3.9.2';
+/* Reliable Notify Admin Panel 3.10.0 — no external CDN/dependencies. */
+import { rnTranslate, rnLanguage, rnIcon, rnDecorate, rnValueLabel, rnSlug, rnRouteLabel, RN_UI_STYLES, RN_SECTIONS } from './reliable-notify-card.js?v=3.10.0';
 
 /* In-panel help per section (German/English). Technical names in examples stay untranslated. */
 const RN_DOCS='https://github.com/Kilowatt-W/ha-reliable-notify/blob/main/docs/';
@@ -10,13 +10,15 @@ const RN_HELP={
       '„Queue“ zeigt wartende Nachrichten, „Dead letters“ endgültig fehlgeschlagene. Einzelne Einträge lassen sich erneut versuchen oder löschen.',
       '„Zurückgestellt“ enthält Nachrichten ohne Empfänger oder aus dem Testmodus. Dort einem Ziel zuweisen und senden.',
       'Im Archiv nach Nachrichtentext suchen. Die Aufbewahrung je Nachrichtentyp wird unter Einstellungen festgelegt.',
-      '„Gesendet“ bedeutet: vom Transport angenommen. Ob die Nachricht auf dem Gerät angezeigt oder gelesen wurde, ist damit nicht bestätigt.']},
+      '„Gesendet“ bedeutet: vom Transport angenommen. Ob die Nachricht auf dem Gerät angezeigt oder gelesen wurde, ist damit nicht bestätigt.',
+      '„Verlauf aller Benachrichtigungen“ zeigt zusätzlich direkte notify-Aufrufe, die an Reliable Notify vorbeigehen, mit Absender. Einschalten unter Einstellungen → „Direkte Benachrichtigungen protokollieren“.']},
     en:{intro:'Overview of all notifications Reliable Notify delivers, retries or archives.',steps:[
       'The tiles show queued and failed notifications, sent messages, failures and free disk space.',
       '“Queue” lists waiting notifications, “Dead letters” the ones that finally failed. Single entries can be retried or deleted.',
       '“Staged” holds notifications without recipients or from test mode. Assign them to a target there and send.',
       'Search the archive by message text. Retention per message type is set under Settings.',
-      '“Sent” means accepted by the transport. It does not confirm that the device displayed or read the notification.']}},
+      '“Sent” means accepted by the transport. It does not confirm that the device displayed or read the notification.',
+      '“History of all notifications” also shows direct notify calls that bypass Reliable Notify, with their sender. Turn it on under Settings → “Record direct notifications”.']}},
   routes:{doc:'CONFIGURATION.md',example:'action: reliable_notify.enqueue\ndata:\n  recipients: [telegram_wolfgang]\n  message: "Fenster im Bad seit 30 Minuten offen"\n  priority: warning',
     de:{intro:'Hier legst du fest, wohin Nachrichten gehen: einzelne Ziele, Gruppen und Personen.',steps:[
       '„Neues Ziel anlegen“ klicken und einen Anzeigenamen (Klarname) eingeben, z. B. „Telegram Wolfgang“. Die interne ID wird daraus vorgeschlagen.',
@@ -371,7 +373,9 @@ class ReliableNotifyPanel extends HTMLElement {
       chat_id:this.t('Telegram-Chat-ID'),config_entry_id:this.t('Telegram-Konfiguration'),url:'URL',topic:this.t('Thema'),
       token:'Token',base_url:this.t('HTTPS-Basis-URL'),allow_private:this.t('Private Zieladressen erlauben'),headers:this.t('HTTP-Header'),method:this.t('HTTP-Methode'),parse_mode:this.t('Telegram-Textformat'),
       disable_notification:this.t('Lautlos senden'),mobile:this.t('Mobilgerät'),email:this.t('E-Mail'),telegram:'Telegram',
-      smtp:'SMTP',companion:this.t('Companion-App'),notify:'HA Notify',webhook:'Webhook',ntfy:'ntfy',gotify:'Gotify'
+      smtp:'SMTP',companion:this.t('Companion-App'),notify:'HA Notify',webhook:'Webhook',ntfy:'ntfy',gotify:'Gotify',
+      retention_days:this.t('Aufbewahrung (Tage)'),record_persistent:this.t('Auch Glocken-Benachrichtigungen (persistent_notification.create)'),
+      excluded:this.t('Nicht protokollieren (Aktionen oder Entitäten)')
     })[key]||key;
   }
   fieldDefaults(kind){
@@ -427,7 +431,7 @@ class ReliableNotifyPanel extends HTMLElement {
       if(type==='boolean')input.checked=initial;else input.value=initial===null?'':initial;
       if(type==='null'){input.disabled=true;input.placeholder='null';}
       const numeric={rate:[1,60],rate_limit_per_minute:[1,1000],digest_window_seconds:[10,3600],archive_days:[0,365],ttl:[0,2678400],max_attempts:[0,10000],
-        base_seconds:[1,3600],max_delay:[1,86400],max_hours:[0,720],delay:[0,2678400]};
+        base_seconds:[1,3600],max_delay:[1,86400],max_hours:[0,720],delay:[0,2678400],retention_days:[1,365]};
       if(numeric[key]){[input.min,input.max]=numeric[key];input.step='1';}
       host.append(input);
       if(routes&&!options&&input.tagName==='INPUT'&&type==='string')host.append(this.routeList(input));
@@ -647,6 +651,12 @@ class ReliableNotifyPanel extends HTMLElement {
     const card=this.element('reliable-notify-card');
     card.setConfig({title:this.t('Queue, Dead Letters und Archiv'),icon:RN_SECTIONS.messages.icon});
     card.hass=this._hass;
+    // The history links to the automation migration (3.10.0).
+    card.addEventListener('rn-navigate',event=>{
+      const section=event.detail?.section;
+      if(!Object.hasOwn(RN_SECTIONS,section))return;
+      this._section=section;this._rendered=false;this.shadowRoot.replaceChildren();this.render();
+    });
     box.append(card);
   }
   async routes(box){
@@ -1165,16 +1175,27 @@ class ReliableNotifyPanel extends HTMLElement {
         [this.t('Wiederholungen'),d.policies,'set_retry_policies','policies'],
         [this.t('Archiv-Aufbewahrung (Tage)'),d.retention,'set_archive_retention','retention'],
         [this.t('Ruhezeiten, Limits und Digest'),d.smart,'set_smart_settings',null],
+        [this.t('Direkte Benachrichtigungen protokollieren'),d.external_history||{enabled:false,retention_days:30,record_persistent:false,excluded:[]},'set_external_history','settings'],
         [this.t('Testmodus und Transport-Logging'),{test_mode:stats.test_mode||'off',
           test_recipients:stats.test_recipients||[],transport_logging:Object.fromEntries(
             ['telegram','smtp','companion','notify','webhook','ntfy','gotify'].map(k=>[k,stats.transport_logging?.[k]||'warning']))},'settings_v2',null]
       ];
       for(const [title,initial,method,property] of specs){
-        const section=this.element('section',null,'panel');section.append(this.heading(title,({set_retry_policies:'mdi:reload',set_archive_retention:'mdi:archive-clock-outline',set_smart_settings:'mdi:weather-night',settings_v2:'mdi:flask-outline'})[method]||'mdi:cog-outline','slate'));
+        const section=this.element('section',null,'panel');section.append(this.heading(title,({set_retry_policies:'mdi:reload',set_archive_retention:'mdi:archive-clock-outline',set_smart_settings:'mdi:weather-night',settings_v2:'mdi:flask-outline',set_external_history:'mdi:history'})[method]||'mdi:cog-outline','slate'));
+        if(method==='set_external_history')section.append(this.element('p',this.t('Protokolliert auch Benachrichtigungen, die nicht über Reliable Notify gehen (notify.*-Aufrufe aus Automationen, Skripten oder der Oberfläche), und zeigt sie unter Nachrichten im Verlauf. Gespeichert werden nur Titel, Text, Ziele, Absender und wenige Anzeigefelder, lokal in der Reliable-Notify-Datenbank. Eigene Zustellungen erscheinen nicht doppelt.'),'muted'));
         const editor=this.fieldEditor(initial,{fixed:true});
         const result=this.element('p'),button=this.actionButton(this.t('Speichern'),'mdi:content-save-outline','primary');
         button.addEventListener('click',()=>this.run(result,()=>this.call(method,property?{[property]:editor.read()}:editor.read())));
-        section.append(editor.node,button,result);this.yamlView(section,editor.read);box.append(section);
+        section.append(editor.node,button,result);
+        if(method==='set_external_history'){
+          const clear=this.actionButton(this.t('Verlauf direkter Benachrichtigungen löschen'),'mdi:delete-sweep-outline','danger');
+          clear.addEventListener('click',()=>this.run(result,async()=>{
+            if(!confirm(this.t('Alle protokollierten direkten Benachrichtigungen unwiderruflich löschen?')))return;
+            const done=await this.call('clear_external_history');
+            this.status(result,this.t('{count} Einträge gelöscht.',{count:done.deleted}));
+          }));section.append(clear);
+        }
+        this.yamlView(section,editor.read);box.append(section);
       }this.status(status,'');
     }catch(e){this.status(status,e.message,true);}
     this.resetErrorsSection(box);

@@ -1087,7 +1087,33 @@ RN_TRANSLATIONS.push(...[
    'Reset: {dead} undeliverable messages, {history} failure analysis entries.'],
 ]);
 // Labels for technical values; option values and stored data keep the raw value.
+// 3.10.0: history of all notifications, also those sent past Reliable Notify.
+RN_TRANSLATIONS.push(...[
+  ['Verlauf aller Benachrichtigungen (auch direkte notify-Aufrufe)','History of all notifications (including direct notify calls)'],
+  ['Quelle','Source'],['Alle Quellen','All sources'],
+  ['Direkte Benachrichtigungen werden nicht protokolliert. Unter Einstellungen → „Direkte Benachrichtigungen protokollieren“ einschalten.',
+   'Direct notifications are not being recorded. Turn on Settings → “Record direct notifications”.'],
+  ['Letzte 30 Tage: {direct} direkt gesendet, {reliable} über Reliable Notify.','Last 30 days: {direct} sent directly, {reliable} through Reliable Notify.'],
+  ['Wer direkt sendet (ohne Wiederholung und Zustellprüfung)','Who sends directly (without retries or delivery checks)'],
+  ['{count}× · zuletzt {when}','{count}× · last {when}'],
+  ['Automation öffnen','Open automation'],['Zur Automation-Migration','Go to automation migration'],
+  ['Keine Benachrichtigungen gefunden','No notifications found'],['Verlauf: ','History: '],
+  ['Direkt, nicht abgesichert: kein Retry, keine Zustellprüfung. Über Reliable Notify senden, um das zu ändern.',
+   'Direct, not protected: no retries, no delivery check. Send it through Reliable Notify to change that.'],
+  ['Aufgerufen – ob die Nachricht zugestellt wurde, ist unbekannt.','Called – whether it was delivered is unknown.'],
+  ['Absender','Sender'],['Ziele','Targets'],['Gruppenmitglieder','Group members'],['Schaltflächen','Buttons'],['Getippt: {action}','Tapped: {action}'],
+  ['Verlauf direkter Benachrichtigungen löschen','Delete history of direct notifications'],
+  ['Alle protokollierten direkten Benachrichtigungen unwiderruflich löschen?','Delete all recorded direct notifications permanently?'],
+  ['{count} Einträge gelöscht.','{count} entries deleted.'],['Aktualisieren','Refresh'],
+  ['Direkte Benachrichtigungen protokollieren','Record direct notifications'],
+  ['Protokolliert auch Benachrichtigungen, die nicht über Reliable Notify gehen (notify.*-Aufrufe aus Automationen, Skripten oder der Oberfläche), und zeigt sie unter Nachrichten im Verlauf. Gespeichert werden nur Titel, Text, Ziele, Absender und wenige Anzeigefelder, lokal in der Reliable-Notify-Datenbank. Eigene Zustellungen erscheinen nicht doppelt.',
+   'Also records notifications that do not go through Reliable Notify (notify.* calls from automations, scripts or the UI) and shows them in the history under Messages. Only title, text, targets, sender and a few display fields are stored, locally in the Reliable Notify database. Own deliveries do not appear twice.'],
+  ['Auch Glocken-Benachrichtigungen (persistent_notification.create)','Also bell notifications (persistent_notification.create)'],
+  ['Nicht protokollieren (Aktionen oder Entitäten)','Do not record (actions or entities)'],
+]);
 export const RN_VALUE_LABELS = {
+  source:{reliable:['Reliable Notify','Reliable Notify'],direct:['Direkt','Direct'],all:['Alle Quellen','All sources']},
+  origin_kind:{automation:['Automation','Automation'],script:['Skript','Script'],user:['Benutzer','User'],unknown:['Unbekannt','Unknown']},
   priority:{info:['Information','Information'],warning:['Warnung','Warning'],critical:['Kritisch','Critical']},
   archive:{keep:['Im Archiv behalten','Keep in archive'],delete_after_send:['Nach Zustellung löschen','Delete after delivery']},
   strategy:{always:['Immer senden','Always send'],replace:['Wartende Nachricht ersetzen','Replace waiting message'],digest:['Zu Sammelnachricht bündeln','Combine into digest']},
@@ -1100,7 +1126,7 @@ export const RN_VALUE_LABELS = {
   status:{queued:['Wartend','Queued'],retry:['Erneuter Versuch','Retrying'],sent:['Gesendet','Sent'],dead:['Fehlgeschlagen','Failed'],
     expired:['Abgelaufen','Expired'],dead_expired:['Abgelaufen (fehlgeschlagen)','Expired (failed)'],cancelled:['Abgebrochen','Cancelled'],
     suppressed:['Unterdrückt','Suppressed'],replaced:['Ersetzt','Replaced'],cleared:['Geleert','Cleared'],deleted:['Gelöscht','Deleted'],
-    staged:['Zurückgestellt','Staged']},
+    staged:['Zurückgestellt','Staged'],called:['Aufgerufen','Called'],answered:['Beantwortet','Answered']},
 };
 const RN_CATALOG = new Map(RN_TRANSLATIONS.flatMap(([de,en])=>[[de,{de,en}],[en,{de,en}]]));
 export function rnValueLabel(hass, kind, value) {
@@ -1132,7 +1158,7 @@ export function rnTranslate(hass, text, values={}) {
   return String(translated).replace(/\{(\w+)\}/g,(match,key)=>Object.hasOwn(values,key)?String(values[key]):match);
 }
 
-/* Reliable Notify v3.9.2 - interactive, admin-only Home Assistant Lovelace card. */
+/* Reliable Notify v3.10.0 - interactive, admin-only Home Assistant Lovelace card. */
 // Semantic styling is keyed by section/action, independent from translated labels.
 export const RN_SECTIONS = {
   messages:{icon:'mdi:bell-badge-outline',tone:'teal'},
@@ -1251,6 +1277,100 @@ class ReliableNotifyCard extends HTMLElement {
       const body=document.createElement('pre');body.style.whiteSpace='pre-wrap';body.style.overflowWrap='anywhere';body.textContent=entry.message;
       panel.append(close,heading,meta,body);root.querySelector('ha-card')?.prepend(panel);
     } catch(e) {alert(this.t('Archive: ')+e.message);}
+  }
+  // 3.10.0: one timeline for Reliable Notify deliveries and direct notify calls.
+  originText(entry) {
+    if(!entry.origin_kind) return '';
+    const kind=rnValueLabel(this._hass,'origin_kind',entry.origin_kind);
+    return entry.origin_name||entry.origin_entity ? kind+': '+(entry.origin_name||entry.origin_entity) : kind;
+  }
+  senderLinks(entry) {
+    const links=[];
+    if(entry.origin_config_id) {
+      const open=document.createElement('a');open.textContent=this.t('Automation öffnen');
+      open.href='/config/automation/edit/'+encodeURIComponent(entry.origin_config_id);rnDecorate(open,'mdi:robot-outline','blue');links.push(open);
+    }
+    const migrate=document.createElement('button');migrate.textContent=this.t('Zur Automation-Migration');rnDecorate(migrate,'mdi:source-branch','orange');
+    migrate.addEventListener('click',()=>this.dispatchEvent(new CustomEvent('rn-navigate',{detail:{section:'migration'},bubbles:true,composed:true})));
+    links.push(migrate);
+    return links;
+  }
+  async showExternalMessage(id) {
+    try {
+      const entry = await this._hass.callWS({type:'reliable_notify/external_detail', notification_id:Number(id)});
+      const root = this.shadowRoot;
+      root.querySelector('.rn-message-overlay')?.remove();
+      const panel=document.createElement('section');panel.className='rn-message-overlay';
+      const close=document.createElement('button');close.textContent=this.t('Close');rnDecorate(close,'mdi:close','slate');close.addEventListener('click',()=>panel.remove());
+      const heading=document.createElement('h3');heading.textContent=(entry.title||this.t('Notification'))+' · '+rnValueLabel(this._hass,'source','direct');rnDecorate(heading,'mdi:bell-outline','orange');
+      const meta=document.createElement('div');meta.className='muted';
+      meta.textContent=[rnValueLabel(this._hass,'status',entry.status),entry.service,new Date(entry.occurred_at*1000).toLocaleString(rnLanguage(this._hass))].join(' • ');
+      const rows=document.createElement('dl');
+      const add=(label,value)=>{if(!value)return;const dt=document.createElement('dt');dt.textContent=label;const dd=document.createElement('dd');dd.textContent=value;rows.append(dt,dd);};
+      add(this.t('Absender'),this.originText(entry));add(this.t('Ziele'),(entry.targets||[]).join(', '));
+      add(this.t('Gruppenmitglieder'),(entry.details?.members||[]).join(', '));
+      add('Tag',entry.details?.tag);add('Channel',entry.details?.channel);add('Group',entry.details?.group);
+      add(this.t('Schaltflächen'),(entry.details?.actions||[]).map(a=>a.title).join(', '));
+      if(entry.answer)add(rnValueLabel(this._hass,'status','answered'),this.t('Getippt: {action}',{action:entry.answer}));
+      const body=document.createElement('pre');body.style.whiteSpace='pre-wrap';body.style.overflowWrap='anywhere';body.textContent=entry.message;
+      const note=document.createElement('p');note.className='muted';rnDecorate(note,'mdi:shield-alert-outline','orange');
+      note.textContent=this.t('Direkt, nicht abgesichert: kein Retry, keine Zustellprüfung. Über Reliable Notify senden, um das zu ändern.')+' '+this.t('Aufgerufen – ob die Nachricht zugestellt wurde, ist unbekannt.');
+      const links=document.createElement('div');links.className='actions';links.append(...this.senderLinks(entry));
+      panel.append(close,heading,meta,rows,body,note,links);root.querySelector('ha-card')?.prepend(panel);
+    } catch(e) {alert(this.t('Verlauf: ')+e.message);}
+  }
+  async loadTimeline(box, source='all', search='') {
+    try {
+      const [result,summary]=await Promise.all([
+        this._hass.callWS({type:'reliable_notify/timeline',source,limit:100,search}),
+        this._hass.callWS({type:'reliable_notify/external_summary',days:30})]);
+      box.replaceChildren();
+      if(!summary.recording){const off=document.createElement('p');off.className='muted';off.textContent=this.t('Direkte Benachrichtigungen werden nicht protokolliert. Unter Einstellungen → „Direkte Benachrichtigungen protokollieren“ einschalten.');rnDecorate(off,'mdi:record-circle-outline','slate');box.append(off);}
+      const counts=document.createElement('p');counts.textContent=this.t('Letzte 30 Tage: {direct} direkt gesendet, {reliable} über Reliable Notify.',{direct:summary.direct,reliable:summary.reliable});rnDecorate(counts,'mdi:chart-donut','cyan');box.append(counts);
+      if((summary.senders||[]).length) {
+        const senders=document.createElement('details');const head=document.createElement('summary');
+        head.textContent=this.t('Wer direkt sendet (ohne Wiederholung und Zustellprüfung)');rnDecorate(head,'mdi:shield-alert-outline','orange');senders.append(head);
+        const list=document.createElement('ul');
+        for(const sender of summary.senders) {
+          const item=document.createElement('li');
+          item.append(this.originText(sender)+' — '+(sender.services||[]).join(', ')+' — '+
+            this.t('{count}× · zuletzt {when}',{count:sender.count,when:new Date(sender.last_at*1000).toLocaleString(rnLanguage(this._hass))})+' ');
+          if(sender.origin_config_id) item.append(this.senderLinks(sender)[0]);
+          list.append(item);
+        }
+        const migrate=this.senderLinks({})[0];
+        senders.append(list,migrate);box.append(senders);
+      }
+      const list=document.createElement('div');
+      for(const entry of result.items||[]) {
+        const button=document.createElement('button');button.style.margin='4px';
+        const when=new Date(entry.occurred_at*1000).toLocaleString(rnLanguage(this._hass));
+        const sourceLabel=rnValueLabel(this._hass,'source',entry.source);
+        const who=entry.source==='direct'?this.originText(entry):'';
+        button.textContent=[sourceLabel,when,entry.title||(entry.targets||[]).join(', ')||entry.service,rnValueLabel(this._hass,'status',entry.status),who].filter(Boolean).join(' · ');
+        button.dataset.source=entry.source;
+        rnDecorate(button,entry.source==='direct'?'mdi:bell-outline':'mdi:bell-check-outline',entry.source==='direct'?'orange':'teal');
+        button.addEventListener('click',()=>entry.source==='direct'?this.showExternalMessage(entry.id):this.showArchiveMessage(entry.id));
+        list.append(button);
+      }
+      if(!(result.items||[]).length) list.textContent=this.t('Keine Benachrichtigungen gefunden');
+      box.append(list);
+    } catch(e) { box.textContent=this.t('Verlauf: ')+e.message; }
+  }
+  historySection(card) {
+    const history=document.createElement('details');history.className='rn-history';
+    const heading=document.createElement('summary');heading.textContent=this.t('Verlauf aller Benachrichtigungen (auch direkte notify-Aufrufe)');rnDecorate(heading,'mdi:history','cyan');history.append(heading);
+    const source=document.createElement('select');source.setAttribute('aria-label',this.t('Quelle'));source.style.margin='10px 8px 10px 0';
+    for(const value of ['all','reliable','direct']){const option=document.createElement('option');option.value=value;option.textContent=rnValueLabel(this._hass,'source',value);source.append(option);}
+    const search=document.createElement('input');search.type='search';search.placeholder=this.t('Search full notification text');search.style.margin='10px 8px 10px 0';
+    search.setAttribute('aria-label',this.t('Search full notification text'));
+    const find=document.createElement('button');find.textContent=this.t('Search');rnDecorate(find,'mdi:magnify','blue');
+    const results=document.createElement('div');
+    const load=()=>this.loadTimeline(results,source.value,search.value);
+    find.addEventListener('click',load);source.addEventListener('change',load);
+    search.addEventListener('keydown',e=>{if(e.key==='Enter')load();});
+    history.addEventListener('toggle',()=>{if(history.open)load();});
+    history.append(source,search,find,results);card.append(history);
   }
   async loadArchive(box, search='') {
     try {
@@ -1447,6 +1567,7 @@ class ReliableNotifyCard extends HTMLElement {
     search.addEventListener('keydown',e=>{if(e.key==='Enter')this.loadArchive(results,search.value);});
     archive.addEventListener('toggle',()=>{if(archive.open)this.loadArchive(results,search.value);});
     archive.append(search,find,results);card.append(archive);
+    this.historySection(card);
     root.append(card);
     const linked = new URLSearchParams(window.location.search).get('rn_message');
     if(linked && /^\\d+$/.test(linked) && this._lastDeepLink !== linked) {

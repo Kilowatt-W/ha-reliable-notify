@@ -88,6 +88,19 @@ An acknowledged notification with an `incident` mapping becomes an incident that
 - The alarm card has a visual editor in the dashboard (areas, message types, minimum priority, snooze buttons, acknowledged incidents, confirmation, compact layout).
 - Each incident keeps a history (created, acknowledged, snoozed, escalated, resolved, reactivated, reopened, closed) for 90 days; the admin panel shows it under *Escalations → History*. A re-report with the same key after acknowledgement starts a new episode of the same incident.
 
+## History of direct notifications (3.10.0)
+
+Optional, off by default: *Settings → Record direct notifications*. Reliable Notify then also records notifications that do **not** go through it – every `notify.*` call from automations, scripts, the UI or other integrations, and optionally `persistent_notification.create` (the bell). *Messages → History of all notifications* shows them next to the archive, filterable by source (*All / Reliable Notify / Direct*) and searchable.
+
+- **How:** a read-only listener on Home Assistant's `call_service` event for the `notify` domain. It never changes or delays the call.
+- **Sender:** the automation or script whose run made the call (from `automation_triggered` / `script_started` in the same context), otherwise the user of the context, otherwise *Unknown* (e.g. another integration). For automations the history links to the HA editor and to the automation migration. *Who sends directly* lists the senders of the last 30 days by count.
+- **Status:** *Called* (the action was called; whether the device showed it is unknown – there are no retries or delivery checks), *Replaced* (a newer notification with the same `tag` on the same target), *Cleared* (`clear_notification` with that tag), *Answered* (a Companion button the notification offered was tapped, within 24 h).
+- **Not recorded:** Reliable Notify's own deliveries (own context; also the member calls of a legacy notify group it sends to), its notify entities and `notify.reliable_*` services (they are in the archive), Companion commands (`request_location_update`, `clear_notification` …), Reliable Notify's own bell entries (`rn_…`) and everything listed under *Do not record* (actions such as `notify.mobile_app_phone` or entities such as `notify.tv`).
+- **Stored:** title, text (max 2000 characters), targets, sender, time and a few display fields (`tag`, `group`, `channel`, link, image path and button titles). Links and image URLs are stored without query string and fragment (signed URLs carry tokens there); any other `data` is dropped. Table `external_notifications` in `reliable_notify.db`, at most 2000 entries, kept for *Retention (days)* (default 30, 1–365); the daily maintenance prunes it also while recording is off. *Delete history of direct notifications* removes all entries.
+- Administrators only (panel and WebSocket API `reliable_notify/timeline`, `external_detail`, `external_summary`, `set_external_history`, `clear_external_history`).
+- **Notify groups:** a call to a notify group is one entry with the group as target; the calls the group makes for its members (same title and text within 3 s – a legacy group in a new context without user or run, a notify group entity in its own context to its member entities) are listed there as *Group members* instead of as entries of their own.
+- Limits: errors of a direct call (e.g. a failed Companion push) are not detected; a call that HA delivers to an event listener only later (nested event dispatch) may show *Unknown* as sender; two unrelated senders without user or run sending the same text within 3 s are shown as one entry.
+
 ## Troubleshooting checklist
 
 1. Check disk free bytes and maintenance integrity.

@@ -13,6 +13,7 @@ from .retention import validate_retention
 from .smart import validate_quiet_hours, validate_route_quiet_hours
 from .i18n import text as i18n_text
 from .incidents import visible_incidents, public_incident, may_act
+from .external_history import validate_external
 from .routing import (display_name, merge_routes, validate_config, valid_label,
                       is_own_entity, ROUTE_KINDS, MAX_LABEL)
 
@@ -42,6 +43,7 @@ def register_dashboard(hass):
             'persons': sorted(manager.routes.get('persons', {})),
             'labels': dict(manager.routes.get('labels', {})),
             'policies': manager.policies, 'retention': manager.archive_retention, 'storage': await manager.storage_status(),
+            'external_history': manager.external_history,
             'acknowledgements': await manager.store.active_acknowledgements(), 'maintenance': manager.maintenance_info,
             'smart': {'quiet_hours':manager.quiet_hours,
                       'rate_limit_per_minute':int(manager.settings.get('rate_limit_per_minute',10)),
@@ -136,6 +138,99 @@ def register_dashboard(hass):
             connection.send_error(msg['id'], 'not_found', 'Message not in archive')
             return
         connection.send_result(msg['id'], item)
+
+    def admin_manager(hass, connection, msg):
+        """Loaded manager for an administrator, otherwise None after sending the error."""
+        if not connection.user.is_admin:
+            connection.send_error(msg['id'], 'unauthorized', 'Administrator required')
+            return None
+        manager = next(iter(hass.data.get(DOMAIN, {}).values()), None)
+        if manager is None:
+            connection.send_error(msg['id'], 'not_loaded', 'Reliable Notify not loaded')
+        return manager
+
+    def with_origin_links(hass, items):
+        """Add the automation's editor ID, so the UI can link to the sender (3.10.0)."""
+        for item in items:
+            entity_id = item.get('origin_entity')
+            state = hass.states.get(entity_id) if entity_id else None
+            if state is not None:
+                item['origin_name'] = item.get('origin_name') or state.name
+                if entity_id.startswith('automation.') and state.attributes.get('id'):
+                    item['origin_config_id'] = str(state.attributes['id'])
+        return items
+
+    @websocket_api.websocket_command({
+        vol.Required('type'): 'reliable_notify/timeline',
+        vol.Optional('source', default='all'): vol.In(('all', 'reliable', 'direct')),
+        vol.Optional('limit', default=75): vol.All(vol.Coerce(int), vol.Range(min=1, max=200)),
+        vol.Optional('search', default=''): vol.All(str, vol.Length(max=200)),
+    })
+    @websocket_api.async_response
+    async def timeline(hass, connection, msg):
+        manager = admin_manager(hass, connection, msg)
+        if manager is None:
+            return
+        items = await manager.store.timeline(msg['source'], msg['search'], msg['limit'])
+        connection.send_result(msg['id'], {'items': with_origin_links(hass, items),
+                                           'recording': manager.external_history['enabled']})
+
+    @websocket_api.websocket_command({
+        vol.Required('type'): 'reliable_notify/external_detail',
+        vol.Required('notification_id'): vol.All(vol.Coerce(int), vol.Range(min=1)),
+    })
+    @websocket_api.async_response
+    async def external_detail(hass, connection, msg):
+        manager = admin_manager(hass, connection, msg)
+        if manager is None:
+            return
+        item = await manager.store.external_detail(msg['notification_id'])
+        if item is None:
+            connection.send_error(msg['id'], 'not_found', 'Notification not in history')
+            return
+        connection.send_result(msg['id'], with_origin_links(hass, [item])[0])
+
+    @websocket_api.websocket_command({
+        vol.Required('type'): 'reliable_notify/external_summary',
+        vol.Optional('days', default=30): vol.All(vol.Coerce(int), vol.Range(min=1, max=365)),
+    })
+    @websocket_api.async_response
+    async def external_summary(hass, connection, msg):
+        manager = admin_manager(hass, connection, msg)
+        if manager is None:
+            return
+        summary = await manager.store.external_summary(msg['days'])
+        with_origin_links(hass, summary['senders'])
+        summary['recording'] = manager.external_history['enabled']
+        connection.send_result(msg['id'], summary)
+
+    @websocket_api.websocket_command({
+        vol.Required('type'): 'reliable_notify/set_external_history',
+        vol.Required('settings'): dict,
+    })
+    @websocket_api.async_response
+    async def set_external_history(hass, connection, msg):
+        manager = admin_manager(hass, connection, msg)
+        if manager is None:
+            return
+        try:
+            configured = validate_external(msg['settings'])
+        except ValueError as err:
+            connection.send_error(msg['id'], 'invalid_external_history', str(err))
+            return
+        # The options update reloads the entry, which starts or stops recording.
+        hass.config_entries.async_update_entry(manager.entry, options={
+            **manager.entry.options, 'external_history': configured,
+        })
+        connection.send_result(msg['id'], {'saved': True})
+
+    @websocket_api.websocket_command({vol.Required('type'): 'reliable_notify/clear_external_history'})
+    @websocket_api.async_response
+    async def clear_external_history(hass, connection, msg):
+        manager = admin_manager(hass, connection, msg)
+        if manager is None:
+            return
+        connection.send_result(msg['id'], {'deleted': await manager.store.clear_external()})
 
     @websocket_api.websocket_command({
         vol.Required('type'): 'reliable_notify/set_archive_retention',
@@ -728,5 +823,7 @@ def register_dashboard(hass):
     websocket_api.async_register_command(hass, set_retention)
     websocket_api.async_register_command(hass, archive_search)
     websocket_api.async_register_command(hass, archive_detail)
+    for command in (timeline, external_detail, external_summary, set_external_history, clear_external_history):
+        websocket_api.async_register_command(hass, command)
     websocket_api.async_register_command(hass, send_staged)
     websocket_api.async_register_command(hass, set_policies)

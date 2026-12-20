@@ -11,7 +11,7 @@ from pathlib import Path
 
 import voluptuous as vol
 from homeassistant.util.yaml import load_yaml
-from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
+from homeassistant.core import Context, HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
@@ -43,10 +43,11 @@ from .incidents import plan_incident, mirror_plan, dismissed_incidents, bulk_rem
 from .callbacks import make_token, read_token, telegram_keyboard, repair_keyboard
 from .logging_utils import validate_transport_logging, transport_for
 from .native_transport import NATIVE_ACTIONS, native_public_payload, async_deliver_native
+from .external_history import DEFAULT_EXTERNAL, MAX_EXTERNAL_ROWS, OWN_DELIVERY, ExternalRecorder, validate_external
 
 LANES = ("telegram", "smtp", "notify", "notify")
 PLATFORMS = ["sensor", "binary_sensor", "button", "notify"]
-ALARM_CARD_URL = "/reliable_notify/reliable-notify-alarm-card.js?v=3.9.2"
+ALARM_CARD_URL = "/reliable_notify/reliable-notify-alarm-card.js?v=3.10.0"
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -135,6 +136,9 @@ class ReliableNotifyManager:
         self._watched_entities = frozenset()
         self._pn_unsub = None               # bell (persistent_notification) listener
         self._mirror_dismissing = set()     # keys whose bell entry we remove ourselves
+        # 3.10.0: history of notifications sent past Reliable Notify.
+        self.external = ExternalRecorder(hass, self.store, lambda: self.external_history,
+                                         self.own_notify_entities, _LOGGER)
 
     @property
     def settings(self):
@@ -147,6 +151,13 @@ class ReliableNotifyManager:
     @property
     def archive_retention(self):
         return validate_retention(self.settings.get('archive_retention', DEFAULT_RETENTION))
+
+    @property
+    def external_history(self):
+        try:
+            return validate_external(self.settings.get('external_history', DEFAULT_EXTERNAL))
+        except ValueError:
+            return dict(DEFAULT_EXTERNAL)
 
     @property
     def policies(self):
@@ -196,6 +207,7 @@ class ReliableNotifyManager:
         self.tasks.append(self._background(self.escalation_loop(), "escalation"))
         self.tasks.append(self._background(self.report_loop(), "daily report"))
         self.tasks.append(self._background(self.incident_timer_loop(), "incident timers"))
+        self.external.start()
         self.hass.async_create_task(self.reconcile_incidents())
         self.hass.async_create_task(self.update_dead_letter_issue())
 
@@ -229,6 +241,7 @@ class ReliableNotifyManager:
         if self._incident_unsub:
             self._incident_unsub()
             self._incident_unsub = None
+        self.external.stop()
         for unsubscribe in self._event_unsubscribers:
             unsubscribe()
         self._event_unsubscribers.clear()
@@ -475,6 +488,7 @@ class ReliableNotifyManager:
         raw=event.data.get("action")
         actor="companion:" + str(event.context.user_id or "unknown")
         self.hass.async_create_task(self._process_action(raw,actor))
+        self.external.on_mobile_action(event)
 
     def _action_payload(self,action,payload,key):
         """Opt-in signed actionable buttons; do not overwrite caller buttons."""
@@ -730,9 +744,18 @@ class ReliableNotifyManager:
             state = self.hass.states.get(item["target"])
             if state is None or state.state == "unavailable":
                 raise TargetUnavailable(f"{item['target']} is {'missing' if state is None else 'unavailable'}")
-        await asyncio.wait_for(
-            self.hass.services.async_call(domain, service, payload, blocking=True, target=target),
-            timeout=35)
+        # Own context and OWN_DELIVERY: the history of direct notifications leaves this call out,
+        # and also the member calls a legacy notify group makes for it (3.10.0).
+        context = Context()
+        self.external.own_contexts.add(context.id)
+        marker = OWN_DELIVERY.set(True)
+        try:
+            await asyncio.wait_for(
+                self.hass.services.async_call(domain, service, payload, blocking=True, target=target,
+                                              context=context),
+                timeout=35)
+        finally:
+            OWN_DELIVERY.reset(marker)
         return True
 
     async def _on_dead_letter(self, item, category):
@@ -843,6 +866,8 @@ class ReliableNotifyManager:
                 await asyncio.sleep(60 if not self.maintenance_info else 86400)
                 days=int(self.settings.get("dead_letter_days",30))
                 self.maintenance_info=await self.store.maintenance(days)
+                # Direct notifications age out also while recording is switched off.
+                await self.store.prune_external(self.external_history["retention_days"],MAX_EXTERNAL_ROWS)
                 await self.update_dead_letter_issue()
                 if self.maintenance_info["integrity"]!="ok":
                     _LOGGER.error("Reliable Notify database integrity check failed")
@@ -1001,7 +1026,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             hass, webcomponent_name="reliable-notify-panel",
             frontend_url_path="reliable-notify",
             sidebar_title="Reliable Notify", sidebar_icon="mdi:bell-check",
-            module_url="/reliable_notify/reliable-notify-panel.js?v=3.9.2",
+            module_url="/reliable_notify/reliable-notify-panel.js?v=3.10.0",
             require_admin=True)
         hass.data["reliable_notify_panel_registered"] = True
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = manager

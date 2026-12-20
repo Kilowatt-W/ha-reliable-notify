@@ -1,5 +1,5 @@
-/* Reliable Notify Alarm Card 3.9.2 — open incidents for every dashboard (residents). No external dependencies. */
-import { rnTranslate, rnLanguage, rnIcon, rnValueLabel, rnPageLanguage } from './reliable-notify-card.js?v=3.9.2';
+/* Reliable Notify Alarm Card 3.10.0 — open incidents for every dashboard (residents). No external dependencies. */
+import { rnTranslate, rnLanguage, rnIcon, rnValueLabel, rnPageLanguage } from './reliable-notify-card.js?v=3.10.0';
 
 const RN_ALARM_PRIORITIES=['info','warning','critical'];
 // Seconds between new subscription attempts while Reliable Notify is not loaded yet (e.g. during an HA restart).
