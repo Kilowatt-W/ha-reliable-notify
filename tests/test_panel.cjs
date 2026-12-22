@@ -405,7 +405,7 @@ test('help can be shown per section, follows the language and stays open across 
   assert.equal(root.querySelector('.hero-title').firstElementChild.tagName,'H1');
   let help=root.querySelector('#content details.rn-help');
   assert.equal(help.open,false);assert.equal(help.querySelector('summary').textContent,'Hilfe zu diesem Bereich');
-  assert.match(help.textContent,/Alle Optionen gibt es gesammelt/);
+  assert.match(help.textContent,/Alle Optionen sind hier Formularfelder/);
   assert.match(help.querySelector('a').href,/docs\/CONFIGURATION\.md$/);
   toggle.click();
   assert.equal(help.open,true);assert.equal(toggle.textContent,'?');assert.equal(toggle.getAttribute('aria-label'),'Hilfe ausblenden');
@@ -1026,4 +1026,32 @@ test('display text drops Telegram formatting but keeps entity ids',()=>{
   assert.equal(plainText('<b>Brenner</b> &amp; Pumpe'),'Brenner & Pumpe');
   assert.equal(plainText('Sensor _wichtig_ prüfen'),'Sensor wichtig prüfen');
   assert.equal(plainText('notify.mobile_app_tricorder'),'notify.mobile_app_tricorder');
+});
+
+test('own quiet hours of a target use switch, times and priority checkboxes and keep the stored format',async()=>{
+  const definition={action:'notify.send_message',target_entity:'notify.tv',quiet_hours:{enabled:true,start:'22:00',end:'07:00',allow_priorities:['critical']}};
+  const {panel,box,calls,plain}=setup({admin_inventory:{routes:{recipients:{tv:{}},groups:{},persons:{}}},route_definition:{definition}});
+  panel.ownerDocument.body.append(panel);  // change events only fire on connected elements
+  await panel.routes(box);
+  const saved=()=>plain(calls.filter(c=>c.type.endsWith('/set_route')).at(-1).definition);
+  click(box,'tv');await tick();
+  const row=box.querySelector('.field-row[data-field=quiet_hours]');
+  assert.equal(row.getAttribute('aria-label'),'Ruhezeiten');
+  assert.equal(control(row,'Beginn').type,'time');
+  // One remove button for the whole setting, no generic list or "add field" controls.
+  assert.equal([...row.querySelectorAll('button')].length,1);assert.equal(row.querySelector('select'),null);
+  assert.match(row.textContent,/Ersetzt die allgemeinen Ruhezeiten/);
+  click(box,'Speichern');await tick();
+  assert.deepEqual(saved(),definition);
+  control(row,'Beginn').value='21:30';control(row,'Warnung').click();
+  click(box,'Speichern');await tick();
+  assert.deepEqual(saved().quiet_hours,{enabled:true,start:'21:30',end:'07:00',allow_priorities:['warning','critical']});
+  const count=calls.filter(c=>c.type.endsWith('/set_route')).length;
+  control(row,'Ende').value='21:30';click(box,'Speichern');await tick();
+  assert.equal(calls.filter(c=>c.type.endsWith('/set_route')).length,count,'equal start and end are not saved');
+  control(row,'Ende').value='07:00';control(row,'Ruhezeiten aktiv').click();
+  assert.equal(control(row,'Beginn').disabled,true);
+  click(box,'Speichern');await tick();assert.equal(saved().quiet_hours.enabled,false);
+  click(row,'Entfernen');click(box,'Speichern');await tick();
+  assert.equal('quiet_hours' in saved(),false);
 });

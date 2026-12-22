@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.11.2
+- Targets & people: own quiet hours are edited like the general ones – switch, time fields and one checkbox per priority – instead of text fields and a list with add/remove buttons. A note explains that they replace the general quiet hours. Stored values and YAML are unchanged.
+- The German help of the settings section describes the form fields introduced in 3.11.0.
+
 ## 3.11.1
 - Settings → Quiet hours: start, end and *Send anyway during quiet hours* are in one line as long as there is room; the priorities are next to each other. On phones start and end stay side by side and the exceptions move below. The quiet hours of targets and people use the same arrangement.
 

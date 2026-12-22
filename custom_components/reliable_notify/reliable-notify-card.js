@@ -1155,6 +1155,8 @@ RN_TRANSLATIONS.push(...[
    'During quiet hours notifications wait until the end; allowed priorities are sent right away. Targets and people can have their own quiet hours.'],
   ['Ruhezeiten aktiv','Quiet hours on'],['Beginn','Start'],['Ende','End'],
   ['Während der Ruhezeit trotzdem senden','Send anyway during quiet hours'],
+  ['Ersetzt die allgemeinen Ruhezeiten. Ist „Ruhezeiten aktiv“ aus, gelten hier gar keine Ruhezeiten. „Entfernen“ stellt die allgemeinen wieder her.',
+    'Replaces the general quiet hours. If “Quiet hours on” is off, no quiet hours apply here at all. “Remove” restores the general ones.'],
   ['Schützt vor Nachrichtenfluten an ein einzelnes Ziel.','Protects a single target from floods of notifications.'],
   ['Nachrichten mit strategy: digest werden so lange gesammelt und dann gemeinsam gesendet.','Notifications with strategy: digest are collected this long and then sent together.'],
   ['Beginn und Ende angeben.','Enter start and end.'],
@@ -1236,7 +1238,7 @@ export function rnTranslate(hass, text, values={}) {
   return String(translated).replace(/\{(\w+)\}/g,(match,key)=>Object.hasOwn(values,key)?String(values[key]):match);
 }
 
-/* Reliable Notify v3.11.1 - interactive, admin-only Home Assistant Lovelace card. */
+/* Reliable Notify v3.11.2 - interactive, admin-only Home Assistant Lovelace card. */
 // Semantic styling is keyed by section/action, independent from translated labels.
 export const RN_SECTIONS = {
   messages:{icon:'mdi:bell-badge-outline',tone:'teal'},

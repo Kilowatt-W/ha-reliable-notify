@@ -1,5 +1,5 @@
-/* Reliable Notify Admin Panel 3.11.1 — no external CDN/dependencies. */
-import { rnTranslate, rnLanguage, rnIcon, rnDecorate, rnValueLabel, rnSlug, rnRouteLabel, RN_UI_STYLES, RN_SECTIONS } from './reliable-notify-card.js?v=3.11.1';
+/* Reliable Notify Admin Panel 3.11.2 — no external CDN/dependencies. */
+import { rnTranslate, rnLanguage, rnIcon, rnDecorate, rnValueLabel, rnSlug, rnRouteLabel, RN_UI_STYLES, RN_SECTIONS } from './reliable-notify-card.js?v=3.11.2';
 
 /* In-panel help per section (German/English). Technical names in examples stay untranslated. */
 const RN_DOCS='https://github.com/Kilowatt-W/ha-reliable-notify/blob/main/docs/';
@@ -106,8 +106,8 @@ const RN_HELP={
       'After a change, reload automations or YAML in HA.']}},
   settings:{doc:'CONFIGURATION.md',
     de:{intro:'Betriebseinstellungen der Integration.',steps:[
-      'Alle Optionen gibt es gesammelt im HA-Dialog „Alle Integrationsoptionen öffnen“: optionales Standardziel, Wiederholungen, Ruhezeiten, Testmodus, Logging und Backups.',
-      'Hier direkt änderbar: Wiederholungen je Priorität, Archiv-Aufbewahrung, Ruhezeiten mit Limits sowie Testmodus und Logging.',
+      'Alle Optionen sind hier Formularfelder: Allgemein, Wiederholungen, Ruhezeiten und Limits, Archiv-Aufbewahrung, Protokoll direkter Benachrichtigungen, „Meine Benachrichtigungen“, Testmodus und Logging. Speichern übernimmt einen Bereich sofort.',
+      '„Meine Benachrichtigungen“: festlegen, was das Tippen auf eine App-Benachrichtigung öffnet und welche Ziele zu welchem Benutzer gehören.',
       'Testmodus „Nur zurückstellen“ hält Nachrichten zurück, statt sie zu senden – ideal zum Ausprobieren.',
       'Wiederholungen: „Aufgeben nach Stunden mit Fehlern“ legt fest, wie lange Reliable es versucht (Standard: info 6 h, warning 24 h, critical unbegrenzt). Wartet HA noch auf das Laden einer Integration, zählt das nicht als Versuch.',
       'Neue Ziele werden unter „Ziele & Personen“ angelegt.',
@@ -470,14 +470,16 @@ class ReliableNotifyPanel extends HTMLElement {
       const label=this.element('label',array?this.t('Eintrag'):this.fieldLabel(name));rnDecorate(label,array?'mdi:format-list-bulleted':this.fieldIcon(name),'slate');
       // Lists of recipients and person channels offer known targets with their display names.
       const childRoutes=array||key==='channels'?routes:['channels','recipients','fallback'].includes(name);
-      const child=this.fieldEditor(value,{key:array?'':name,routes:childRoutes,
+      const quiet=!array&&name==='quiet_hours'&&value!==null&&typeof value==='object'&&!Array.isArray(value);
+      const child=quiet?this.quietHoursField(value):this.fieldEditor(value,{key:array?'':name,routes:childRoutes,
         valueKind:key==='transport_logging'?'level':key==='allow_priorities'?'priority':null,
         fixed:fixed&&value!==null&&typeof value==='object'&&!Array.isArray(value),choices:key==='transport_logging'?['off','error','warning','info','debug']:key==='allow_priorities'?['info','warning','critical']:null,defaults:!array&&name==='preferred'
         ?{info:[],warning:[],critical:[]}:!array&&name==='data'
         ?{chat_id:0,config_entry_id:'',entity_id:'',base_url:'',allow_private:false,url:'',topic:'',token:'',headers:{},method:'POST',parse_mode:'HTML',disable_notification:false}
         :!array&&name==='only_if'?{entity_id:'',state:''}:{}});
       const control=child.node.querySelector('input,textarea,select');
-      if(control){if(!control.id){this._fieldId=(this._fieldId||0)+1;control.id='rn-field-'+this._fieldId;}label.htmlFor=control.id;}
+      if(quiet){row.setAttribute('role','group');row.setAttribute('aria-label',this.fieldLabel(name));}
+      else if(control){if(!control.id){this._fieldId=(this._fieldId||0)+1;control.id='rn-field-'+this._fieldId;}label.htmlFor=control.id;}
       row.append(label,child.node);const record={name,child,row};rows.push(record);
       if(!fixed){const remove=this.actionButton(this.t('Entfernen'),'mdi:minus-circle-outline','danger');remove.type='button';
         remove.addEventListener('click',()=>{rows.splice(rows.indexOf(record),1);row.remove();host.dispatchEvent(new Event('input',{bubbles:true}));});row.append(remove);}
@@ -563,7 +565,7 @@ class ReliableNotifyPanel extends HTMLElement {
       .error{color:var(--error-color)}.status{color:var(--success-color,var(--primary-color))}
       pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto}
       .footer{font-size:12px;margin-top:20px;color:var(--secondary-text-color)}
-      @media(max-width:600px){.field-row[data-field=quiet_hours] .field-row[data-field=enabled]{flex-basis:100%}.shell{padding:9px}.panel{padding:10px}.tabs button{flex:1 1 40%}}
+      @media(max-width:600px){.shell{padding:9px}.panel{padding:10px}.tabs button{flex:1 1 40%}}
       .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:4px 16px;margin:6px 0}
       .form-field{min-width:0}.form-field[hidden]{display:none}.form-field input,.form-field select{margin-bottom:4px}
       .form-field>button{margin:0 0 10px}p.hint{font-size:12px;margin:0 0 10px;line-height:1.4}
@@ -572,10 +574,8 @@ class ReliableNotifyPanel extends HTMLElement {
       fieldset.priority-card,fieldset.user-card,fieldset.check-group{border:1px solid var(--divider-color);border-radius:10px;padding:8px 12px 4px;margin:8px 0;min-width:0}
       .quiet-row{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 16px;margin:6px 0}.quiet-row .form-field{flex:1 1 120px}
       .quiet-row fieldset.check-group{flex:3 1 340px;display:flex;flex-wrap:wrap;gap:0 20px;margin:0 0 8px}
-      /* Quiet hours of a target or person: full width, start and end next to each other. */
+      /* Quiet hours of a target or person: full width, so that everything fits in one line. */
       .field-row[data-field=quiet_hours]{grid-column:1/-1}
-      .field-row[data-field=quiet_hours]>.field-editor>.grid{display:flex;flex-wrap:wrap;align-items:stretch}
-      .field-row[data-field=quiet_hours] .field-row{flex:1 1 120px}.field-row[data-field=quiet_hours] .field-row[data-field=allow_priorities]{flex:3 1 280px}
       fieldset legend{font-weight:700;padding:0 6px}fieldset.check-group[hidden]{display:none}
       .user-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:4px 14px}
       .form-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -1316,34 +1316,48 @@ class ReliableNotifyPanel extends HTMLElement {
       return this.call('set_retry_policies',{policies:result});
     });
   }
-  smartSettings(box,smart){
-    const quiet={enabled:false,start:'22:00',end:'07:00',allow_priorities:['critical'],...(smart.quiet_hours||{})};
-    const section=this.settingsSection(box,this.t('Ruhezeiten, Limits und Digest'),'mdi:weather-night',
-      this.t('Während der Ruhezeit warten Nachrichten bis zum Ende; erlaubte Prioritäten gehen sofort raus. Ziele und Personen können eigene Ruhezeiten haben.'));
-    const enabled=this.checkboxField(this.t('Ruhezeiten aktiv'),quiet.enabled===true);section.append(enabled.row);
+  // Quiet hours as switch, times and priorities: general settings and single targets/people.
+  quietHoursForm(value){
+    const quiet={enabled:false,start:'22:00',end:'07:00',allow_priorities:['critical'],...value};
+    const enabled=this.checkboxField(this.t('Ruhezeiten aktiv'),quiet.enabled===true);
     // Start, end and exceptions share one line; the exceptions wrap below when space runs out (3.11.1).
-    const grid=this.element('div',null,'quiet-row');section.append(grid);
-    const start=this.element('input');start.type='time';start.value=quiet.start;start.required=true;
-    const end=this.element('input');end.type='time';end.value=quiet.end;end.required=true;
-    grid.append(this.formField(this.t('Beginn'),start,{icon:'mdi:weather-night'}),this.formField(this.t('Ende'),end,{icon:'mdi:weather-sunny'}));
+    const line=this.element('div',null,'quiet-row');
+    const clock=text=>{const input=this.element('input');input.type='time';input.required=true;input.value=String(text).padStart(5,'0');return input;};
+    const start=clock(quiet.start),end=clock(quiet.end);
+    line.append(this.formField(this.t('Beginn'),start,{icon:'mdi:weather-night'}),this.formField(this.t('Ende'),end,{icon:'mdi:weather-sunny'}));
     const allowed=this.element('fieldset',null,'check-group');allowed.append(this.element('legend',this.t('Während der Ruhezeit trotzdem senden')));
     const priorities={};
     for(const priority of ['info','warning','critical']){
       const item=this.checkboxField(rnValueLabel(this._hass,'priority',priority),(quiet.allow_priorities||[]).includes(priority));
       priorities[priority]=item.input;allowed.append(item.row);
     }
-    grid.append(allowed);
+    line.append(allowed);
+    const sync=()=>{for(const input of [start,end,...Object.values(priorities)])input.disabled=!enabled.input.checked;};
+    enabled.input.addEventListener('change',sync);sync();
+    return {nodes:[enabled.row,line],read:()=>{
+      if(!start.value||!end.value)throw Error(this.t('Beginn und Ende angeben.'));
+      if(start.value.slice(0,5)===end.value.slice(0,5))throw Error(this.t('Beginn und Ende müssen sich unterscheiden.'));
+      return {enabled:enabled.input.checked,start:start.value.slice(0,5),end:end.value.slice(0,5),
+        allow_priorities:Object.entries(priorities).filter(([,input])=>input.checked).map(([priority])=>priority)};
+    }};
+  }
+  // Own quiet hours of a target or person (3.11.2).
+  quietHoursField(value){
+    const node=this.element('div',null,'field-editor');const form=this.quietHoursForm(value);
+    node.append(...form.nodes,this.element('p',this.t('Ersetzt die allgemeinen Ruhezeiten. Ist „Ruhezeiten aktiv“ aus, gelten hier gar keine Ruhezeiten. „Entfernen“ stellt die allgemeinen wieder her.'),'muted hint'));
+    return {node,read:form.read};
+  }
+  smartSettings(box,smart){
+    const quiet=smart.quiet_hours||{};
+    const section=this.settingsSection(box,this.t('Ruhezeiten, Limits und Digest'),'mdi:weather-night',
+      this.t('Während der Ruhezeit warten Nachrichten bis zum Ende; erlaubte Prioritäten gehen sofort raus. Ziele und Personen können eigene Ruhezeiten haben.'));
+    const form=this.quietHoursForm(quiet);section.append(...form.nodes);
     const limits=this.element('div',null,'form-grid');section.append(limits);
     const rate=this.numberInput(smart.rate_limit_per_minute??10,1,1000),digest=this.numberInput(smart.digest_window_seconds??300,10,3600);
     limits.append(this.formField(this.fieldLabel('rate_limit_per_minute'),rate,{icon:'mdi:speedometer',hint:this.t('Schützt vor Nachrichtenfluten an ein einzelnes Ziel.')}),
       this.formField(this.fieldLabel('digest_window_seconds'),digest,{icon:'mdi:email-multiple-outline',hint:this.t('Nachrichten mit strategy: digest werden so lange gesammelt und dann gemeinsam gesendet.')}));
-    const sync=()=>{start.disabled=end.disabled=!enabled.input.checked;for(const input of Object.values(priorities))input.disabled=!enabled.input.checked;};
-    enabled.input.addEventListener('change',sync);sync();
     this.saveRow(section,()=>{
-      if(!start.value||!end.value)throw Error(this.t('Beginn und Ende angeben.'));
-      if(start.value.slice(0,5)===end.value.slice(0,5))throw Error(this.t('Beginn und Ende müssen sich unterscheiden.'));
-      return this.call('set_smart_settings',{quiet_hours:{enabled:enabled.input.checked,start:start.value.slice(0,5),end:end.value.slice(0,5),
-        allow_priorities:Object.entries(priorities).filter(([,input])=>input.checked).map(([priority])=>priority)},
+      return this.call('set_smart_settings',{quiet_hours:form.read(),
         rate_limit_per_minute:this.readNumber(rate,this.fieldLabel('rate_limit_per_minute')),
         digest_window_seconds:this.readNumber(digest,this.fieldLabel('digest_window_seconds'))});
     });
