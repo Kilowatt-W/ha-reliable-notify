@@ -48,7 +48,7 @@ from .user_history import DEFAULT_USER_HISTORY, HISTORY_PATH, validate_user_hist
 
 LANES = ("telegram", "smtp", "notify", "notify")
 PLATFORMS = ["sensor", "binary_sensor", "button", "notify"]
-ALARM_CARD_URL = "/reliable_notify/reliable-notify-alarm-card.js?v=3.11.0"
+ALARM_CARD_URL = "/reliable_notify/reliable-notify-alarm-card.js?v=3.11.1"
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1046,7 +1046,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             hass, webcomponent_name="reliable-notify-panel",
             frontend_url_path="reliable-notify",
             sidebar_title="Reliable Notify", sidebar_icon="mdi:bell-check",
-            module_url="/reliable_notify/reliable-notify-panel.js?v=3.11.0",
+            module_url="/reliable_notify/reliable-notify-panel.js?v=3.11.1",
             require_admin=True)
         # "My notifications" for every user (3.11.0): possible tap target of Companion notifications.
         # Without a sidebar title the page is reachable by its address only.
@@ -1057,7 +1057,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             frontend_url_path=HISTORY_PATH.strip("/"),
             sidebar_title=("Meine Benachrichtigungen" if german else "My notifications") if sidebar else None,
             sidebar_icon="mdi:bell-ring-outline" if sidebar else None,
-            module_url="/reliable_notify/reliable-notify-card.js?v=3.11.0",
+            module_url="/reliable_notify/reliable-notify-card.js?v=3.11.1",
             require_admin=False)
         hass.data["reliable_notify_panel_registered"] = True
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = manager

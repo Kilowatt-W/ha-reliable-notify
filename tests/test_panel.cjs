@@ -913,6 +913,9 @@ test('settings use real form fields: times, priority checkboxes, retention rows 
   const section=title=>[...box.querySelectorAll('section')].find(s=>s.querySelector('h2')?.textContent===title);
   // Quiet hours: time inputs and one checkbox per priority.
   const quiet=section('Ruhezeiten, Limits und Digest');
+  // Start, end and the exceptions share one wrapping line.
+  const line=quiet.querySelector('.quiet-row');
+  assert.ok(line.contains(control(quiet,'Beginn'))&&line.contains(control(quiet,'Ende'))&&line.contains(control(quiet,'Kritisch')));
   assert.equal(control(quiet,'Beginn').type,'time');assert.equal(control(quiet,'Ende').type,'time');
   control(quiet,'Ende').value='06:30';control(quiet,'Warnung').click();
   click(quiet,'Speichern');await tick();

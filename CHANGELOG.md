@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.11.1
+- Settings → Quiet hours: start, end and *Send anyway during quiet hours* are in one line as long as there is room; the priorities are next to each other. On phones start and end stay side by side and the exceptions move below. The quiet hours of targets and people use the same arrangement.
+
 ## 3.11.0
 - **My notifications for every user.** New page `/reliable-notify-history` and Lovelace card `custom:reliable-notify-history-card`: the latest notifications sent to the user's own devices (archive and recorded direct calls), by day, with search. Not limited to administrators; the filter runs on the server. Administrators can switch to another user or to all notifications.
 - **Tap target:** *Settings → My notifications* sets what tapping a Companion notification opens (nothing, *My notifications*, own address – the existing `archive_url` option). The tapped notification is expanded and highlighted, also when it is older than the listed ones. Optional sidebar entry (off by default).
