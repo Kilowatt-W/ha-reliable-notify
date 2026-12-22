@@ -201,7 +201,7 @@ class QueueStore:
                 con.execute("""INSERT INTO delivery_daily(day,action,status,events,total_latency_ms)
                     SELECT date(occurred_at,'unixepoch'),action,status,COUNT(*),
                            COALESCE(SUM(duration_ms),0)
-                    FROM delivery_history GROUP BY 1,2,3""")
+                    FROM delivery_history WHERE status!='retry' GROUP BY 1,2,3""")
             con.execute("""CREATE TABLE IF NOT EXISTS message_archive (
                 id INTEGER PRIMARY KEY, title TEXT, message TEXT NOT NULL,
                 target TEXT NOT NULL, action TEXT NOT NULL, priority TEXT NOT NULL,
@@ -477,18 +477,19 @@ class QueueStore:
         con.execute("INSERT INTO metrics(key,value) VALUES (?,1) ON CONFLICT(key) DO UPDATE SET value=value+1", (key,))
 
     @staticmethod
-    def _history(con, identifier, row, status, detail):
+    def _history(con, identifier, row, status, detail, daily=True):
         if row is not None:
             created=con.execute("SELECT created_at FROM message_archive WHERE id=?",(identifier,)).fetchone()
             duration=max(0,int((time.time()-created[0])*1000)) if created else None
             con.execute("""INSERT INTO delivery_history(message_id,target,action,priority,status,
                 attempts,occurred_at,detail,duration_ms) VALUES (?,?,?,?,?,?,?,?,?)""",
                 (identifier,row[0],row[1],row[2],status,row[3],time.time(),(detail or "")[:300],duration))
-            con.execute("""INSERT INTO delivery_daily(day,action,status,events,total_latency_ms)
-                VALUES(date(?,'unixepoch'),?,?,1,?)
-                ON CONFLICT(day,action,status) DO UPDATE SET
-                    events=events+1,total_latency_ms=total_latency_ms+excluded.total_latency_ms""",
-                    (time.time(),row[1],status,duration or 0))
+            if daily:
+                con.execute("""INSERT INTO delivery_daily(day,action,status,events,total_latency_ms)
+                    VALUES(date(?,'unixepoch'),?,?,1,?)
+                    ON CONFLICT(day,action,status) DO UPDATE SET
+                        events=events+1,total_latency_ms=total_latency_ms+excluded.total_latency_ms""",
+                        (time.time(),row[1],status,duration or 0))
             # Bound history to 2000 entries and 30 days.
             con.execute("DELETE FROM delivery_history WHERE occurred_at<?",(time.time()-30*86400,))
             con.execute("""DELETE FROM delivery_history WHERE history_id NOT IN
@@ -534,6 +535,10 @@ class QueueStore:
                 (attempts,f"[{category}] {error}"[:1000],now+delay,first,identifier))
             con.execute("UPDATE message_archive SET status='retry',updated_at=?,attempts=?,last_error=? WHERE id=?",
                         (now,attempts,f'[{category}] {error}'[:300],identifier))
+            # Failed attempts are visible in the failure analysis with time and channel (3.11.0);
+            # long-term daily statistics keep counting deliveries only.
+            self._history(con,identifier,(row["target"],row["action"],row["priority"],attempts),"retry",
+                          f"[{category}] {error}",daily=False)
             return "retry"
         return await self._run(op)
 
@@ -1062,7 +1067,8 @@ class QueueStore:
             items = []
             if source in ("all", "reliable"):
                 for row in con.execute("""
-                        SELECT id,title,target,action,priority,status,created_at,message_type,retention_days
+                        SELECT id,title,target,action,priority,status,created_at,message_type,retention_days,
+                               attempts,substr(message,1,160) AS excerpt
                         FROM message_archive
                         WHERE (? = '' OR instr(lower(message),lower(?)) > 0
                                OR instr(lower(coalesce(title,'')),lower(?)) > 0)
@@ -1074,7 +1080,8 @@ class QueueStore:
             if source in ("all", "direct"):
                 for row in con.execute("""
                         SELECT id,occurred_at,service,targets_json,title,details_json,tag,origin_kind,
-                               origin_entity,origin_name,user_id,status,status_at,answer
+                               origin_entity,origin_name,user_id,status,status_at,answer,
+                               substr(message,1,160) AS excerpt
                         FROM external_notifications
                         WHERE (? = '' OR instr(lower(message),lower(?)) > 0
                                OR instr(lower(coalesce(title,'')),lower(?)) > 0)
@@ -1083,6 +1090,72 @@ class QueueStore:
             items.sort(key=lambda item: item["occurred_at"], reverse=True)
             return items[:limit]
         return await self._run(op)
+
+    async def user_timeline(self, actions=None, targets=None, search="", limit=50, include=None):
+        """Notifications that reached the given devices/targets, with full text (3.11.0).
+
+        ``actions``/``targets`` None means all (administrators). Empty sets mean none.
+        ``include``: archive id of a tapped notification, returned even when it is older
+        than the newest ``limit`` entries - but only if it belongs to the same user.
+        Only display fields leave the database: no payloads, errors or caller ids.
+        """
+        limit = min(200, max(1, int(limit)))
+        everything = actions is None and targets is None
+        actions = sorted(actions or ())
+        targets = sorted(targets or ())
+        names = sorted(set(actions) | set(targets))
+        if not everything and not names:
+            return []
+        def marks(values):
+            return ",".join("?" for _ in values) or "NULL"
+        def op(con):
+            con.row_factory = sqlite3.Row
+            items = []
+            where = "1=1" if everything else f"(action IN ({marks(actions)}) OR target IN ({marks(targets)}))"
+            params = [] if everything else [*actions, *targets]
+            for row in con.execute(f"""
+                    SELECT id,title,substr(message,1,4000) AS message,target,action,priority,status,
+                           created_at,attempts,message_type
+                    FROM message_archive
+                    WHERE action!='reliable_notify.staged' AND {where}
+                      AND (id=? OR ? = '' OR instr(lower(message),lower(?)) > 0
+                           OR instr(lower(coalesce(title,'')),lower(?)) > 0)
+                    ORDER BY (id=?) DESC,created_at DESC,id DESC LIMIT ?""",
+                    (*params, include or 0, search, search, search, include or 0, limit)):
+                item = dict(row)
+                item.update(source="reliable", service=item.pop("action"), targets=[item.pop("target")],
+                            occurred_at=item.pop("created_at"))
+                items.append(item)
+            where = "1=1" if everything else (
+                f"(EXISTS (SELECT 1 FROM json_each(external_notifications.targets_json) WHERE value IN ({marks(names)}))"
+                # Members a notify group passed the notification on to.
+                f" OR EXISTS (SELECT 1 FROM json_each(external_notifications.details_json,'$.members')"
+                f" WHERE value IN ({marks(names)})))")
+            params = [] if everything else [*names, *names]
+            for row in con.execute(f"""
+                    SELECT id,occurred_at,service,targets_json,title,substr(message,1,4000) AS message,details_json,
+                           origin_kind,origin_name,status,answer
+                    FROM external_notifications
+                    WHERE {where}
+                      AND (? = '' OR instr(lower(message),lower(?)) > 0 OR instr(lower(coalesce(title,'')),lower(?)) > 0)
+                    ORDER BY occurred_at DESC,id DESC LIMIT ?""", (*params, search, search, search, limit)):
+                item = dict(row)
+                item["targets"] = json.loads(item.pop("targets_json") or "[]")
+                details = json.loads(item.pop("details_json") or "{}")
+                item["details"] = {key: details[key] for key in ("url", "image", "actions", "tag") if details.get(key)}
+                item["source"] = "direct"
+                items.append(item)
+            items.sort(key=lambda entry: entry["occurred_at"], reverse=True)
+            tapped = [entry for entry in items[limit:] if entry["source"] == "reliable" and entry["id"] == include]
+            return items[:limit] + tapped
+        return await self._run(op)
+
+    async def recent_failures(self, hours=24, now=None):
+        """Failed attempts (retried or final) in the last hours, from the delivery history."""
+        now = time.time() if now is None else now
+        return await self._run(lambda con: con.execute(
+            "SELECT COUNT(*) FROM delivery_history WHERE status IN ('retry','dead','expired') AND occurred_at>=?",
+            (now - hours * 3600,)).fetchone()[0])
 
     async def external_summary(self, days=30, now=None, limit=20):
         """Who sends past Reliable Notify, most frequent first (migration candidates)."""
@@ -1151,12 +1224,12 @@ class QueueStore:
                   SUM(CASE WHEN status='expired' THEN 1 ELSE 0 END) AS expired,
                   ROUND(AVG(CASE WHEN status='sent' THEN duration_ms END)/1000.0,2) AS avg_delivery_seconds,
                   MAX(occurred_at) AS last_event
-                FROM delivery_history WHERE occurred_at>=?
+                FROM delivery_history WHERE occurred_at>=? AND status!='retry'
                 GROUP BY action ORDER BY events DESC""",(cutoff,))]
             byday=[dict(row) for row in con.execute("""
                 SELECT date(occurred_at,'unixepoch') AS day,status,
                   COUNT(*) AS count FROM delivery_history
-                WHERE occurred_at>=? GROUP BY day,status ORDER BY day""",(cutoff,))]
+                WHERE occurred_at>=? AND status!='retry' GROUP BY day,status ORDER BY day""",(cutoff,))]
             ack=con.execute("""SELECT COUNT(*),SUM(acknowledged_at IS NOT NULL),
                 AVG(CASE WHEN acknowledged_at IS NOT NULL
                     THEN acknowledged_at-created_at END)
@@ -1165,7 +1238,7 @@ class QueueStore:
             failures={}
             rows=[(r["status"],r["action"],r["target"],r["detail"],r["occurred_at"]) for r in con.execute(
                 """SELECT status,action,target,detail,occurred_at FROM delivery_history
-                   WHERE occurred_at>=? AND status IN ('dead','expired') ORDER BY occurred_at""",(cutoff,))]
+                   WHERE occurred_at>=? AND status IN ('dead','expired','retry') ORDER BY occurred_at""",(cutoff,))]
             rows+=[("retrying",r["action"],r["target"],r["last_error"],r["created_at"]) for r in con.execute(
                 """SELECT action,target,last_error,created_at FROM messages
                    WHERE attempts>0 AND action!='reliable_notify.staged'""")]
@@ -1288,7 +1361,7 @@ class QueueStore:
             con.execute("DELETE FROM dead_letters")
             con.executemany("UPDATE message_archive SET status='deleted',updated_at=? WHERE id=? AND status='dead'",
                             [(now, i) for i in ids])
-            history = con.execute("DELETE FROM delivery_history WHERE status IN ('dead','expired')").rowcount
+            history = con.execute("DELETE FROM delivery_history WHERE status IN ('dead','expired','retry')").rowcount
             daily = con.execute("DELETE FROM delivery_daily WHERE status IN ('dead','expired')").rowcount
             con.execute("DELETE FROM metrics WHERE key IN ('failures','dead_letters','expired')")
             return {"dead_letters": len(ids), "history": history, "daily": daily}

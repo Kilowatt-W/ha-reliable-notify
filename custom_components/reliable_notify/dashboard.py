@@ -11,9 +11,11 @@ from .const import DOMAIN
 from .retry import validate_policies
 from .retention import validate_retention
 from .smart import validate_quiet_hours, validate_route_quiet_hours
+from .general import general_settings, validate_general
 from .i18n import text as i18n_text
 from .incidents import visible_incidents, public_incident, may_act
 from .external_history import validate_external
+from .user_history import HISTORY_PATH, validate_user_history, validate_archive_url
 from .routing import (display_name, merge_routes, validate_config, valid_label,
                       is_own_entity, ROUTE_KINDS, MAX_LABEL)
 
@@ -44,6 +46,7 @@ def register_dashboard(hass):
             'labels': dict(manager.routes.get('labels', {})),
             'policies': manager.policies, 'retention': manager.archive_retention, 'storage': await manager.storage_status(),
             'external_history': manager.external_history,
+            'recent_failures': await manager.store.recent_failures(24),
             'acknowledgements': await manager.store.active_acknowledgements(), 'maintenance': manager.maintenance_info,
             'smart': {'quiet_hours':manager.quiet_hours,
                       'rate_limit_per_minute':int(manager.settings.get('rate_limit_per_minute',10)),
@@ -222,6 +225,83 @@ def register_dashboard(hass):
         hass.config_entries.async_update_entry(manager.entry, options={
             **manager.entry.options, 'external_history': configured,
         })
+        connection.send_result(msg['id'], {'saved': True})
+
+    async def ha_users(hass):
+        return [{'id': user.id, 'name': user.name or user.id}
+                for user in await hass.auth.async_get_users()
+                if not user.system_generated and user.is_active]
+
+    @websocket_api.websocket_command({
+        vol.Required('type'): 'reliable_notify/my_history',
+        vol.Optional('limit', default=50): vol.All(vol.Coerce(int), vol.Range(min=1, max=200)),
+        vol.Optional('search', default=''): vol.All(str, vol.Length(max=200)),
+        vol.Optional('user_id'): vol.All(str, vol.Length(min=1, max=64)),
+        vol.Optional('message_id'): vol.All(vol.Coerce(int), vol.Range(min=1)),
+    })
+    @websocket_api.async_response
+    async def my_history(hass, connection, msg):
+        """The caller's own notifications; administrators may look at another user or everyone (3.11.0)."""
+        manager = next(iter(hass.data.get(DOMAIN, {}).values()), None)
+        if manager is None:
+            connection.send_error(msg['id'], 'not_loaded', 'Reliable Notify not loaded')
+            return
+        user = connection.user
+        user_id = msg.get('user_id') or user.id
+        if user_id != user.id and not user.is_admin:
+            connection.send_error(msg['id'], 'unauthorized', 'Administrator required')
+            return
+        if user_id == '__all__':
+            actions = targets = None
+        else:
+            actions, targets = manager.user_destinations(user_id)
+        items = await manager.store.user_timeline(
+            actions, targets, msg['search'], msg['limit'], msg.get('message_id'))
+        result = {'user_id': user_id, 'items': items, 'is_admin': user.is_admin,
+                  'linked': actions is None or bool(actions or targets),
+                  'tap_target': manager.settings.get('archive_url') or '',
+                  'labels': dict(manager.routes.get('labels', {}))}
+        if user.is_admin:
+            result['users'] = await ha_users(hass)
+        connection.send_result(msg['id'], result)
+
+    @websocket_api.websocket_command({vol.Required('type'): 'reliable_notify/user_history_settings'})
+    @websocket_api.async_response
+    async def user_history_settings(hass, connection, msg):
+        manager = admin_manager(hass, connection, msg)
+        if manager is None:
+            return
+        users = []
+        for user in await ha_users(hass):
+            actions, targets = manager.user_destinations(user['id'], assigned=False)
+            extra = manager.user_history['users'].get(user['id'], [])
+            users.append({**user, 'automatic': sorted((actions | targets) - set(extra)), 'extra': list(extra)})
+        recipients = manager.routes.get('recipients', {})
+        connection.send_result(msg['id'], {
+            'archive_url': manager.settings.get('archive_url') or '', 'history_path': HISTORY_PATH,
+            'sidebar': manager.user_history['sidebar'], 'users': users,
+            'recipients': [{'name': name, 'label': manager.routes.get('labels', {}).get(name, ''),
+                            'action': spec.get('action', '')} for name, spec in sorted(recipients.items())]})
+
+    @websocket_api.websocket_command({
+        vol.Required('type'): 'reliable_notify/set_user_history',
+        vol.Required('archive_url'): vol.Any(str, None),
+        vol.Required('settings'): dict,
+    })
+    @websocket_api.async_response
+    async def set_user_history(hass, connection, msg):
+        manager = admin_manager(hass, connection, msg)
+        if manager is None:
+            return
+        try:
+            archive_url = validate_archive_url(msg['archive_url'])
+            configured = validate_user_history(msg['settings'])
+        except ValueError as err:
+            connection.send_error(msg['id'], 'invalid_input', str(err))
+            return
+        # Reloads the entry: the sidebar entry and tap target follow immediately.
+        hass.config_entries.async_update_entry(manager.entry, options={
+            **manager.entry.options, 'archive_url': archive_url, 'user_history': configured})
         connection.send_result(msg['id'], {'saved': True})
 
     @websocket_api.websocket_command({vol.Required('type'): 'reliable_notify/clear_external_history'})
@@ -548,6 +628,7 @@ def register_dashboard(hass):
         vol.Optional("test_mode"): vol.In(("off","stage")),
         vol.Optional("test_recipients"): [str],
         vol.Optional("transport_logging"): dict,
+        vol.Optional("general"): dict,
     })
     @websocket_api.async_response
     async def settings_v2(hass,connection,msg):
@@ -568,6 +649,13 @@ def register_dashboard(hass):
             opts["test_recipients"]=msg["test_recipients"]
         if "transport_logging" in msg:
             try:opts["transport_logging"]=validate_transport_logging(msg["transport_logging"])
+            except ValueError as err:
+                connection.send_error(msg["id"],"invalid_input",str(err))
+                return
+        if "general" in msg:
+            # The options of the HA dialog's "General" part as form fields in the panel (3.11.0).
+            try:
+                opts.update(validate_general(msg["general"],manager.own_notify_entities()))
             except ValueError as err:
                 connection.send_error(msg["id"],"invalid_input",str(err))
                 return
@@ -617,6 +705,7 @@ def register_dashboard(hass):
             "test_mode":manager.settings.get("test_mode","off"),
             "test_recipients":manager.settings.get("test_recipients",[]),
             "transport_logging":manager.settings.get("transport_logging",{}),
+            "general":general_settings(manager.settings),
             "version":"3.1.0",
             "daily_trends":await manager.store.long_term_statistics(365),
         })
@@ -823,7 +912,8 @@ def register_dashboard(hass):
     websocket_api.async_register_command(hass, set_retention)
     websocket_api.async_register_command(hass, archive_search)
     websocket_api.async_register_command(hass, archive_detail)
-    for command in (timeline, external_detail, external_summary, set_external_history, clear_external_history):
+    for command in (timeline, external_detail, external_summary, set_external_history, clear_external_history,
+                    my_history, user_history_settings, set_user_history):
         websocket_api.async_register_command(hass, command)
     websocket_api.async_register_command(hass, send_staged)
     websocket_api.async_register_command(hass, set_policies)

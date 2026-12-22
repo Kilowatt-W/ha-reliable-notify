@@ -131,11 +131,38 @@ def classify_error(err: Exception) -> Failure:
         return Failure("provider_unavailable",True,retry_after)
     if isinstance(err, (TimeoutError, ConnectionError, OSError)):
         return Failure("network",True,retry_after)
-    if any(x in detail for x in (
-        "timed out","connection reset","network unreachable",
-        "service unavailable","temporary failure")):
+    # HA wraps transport errors (e.g. "Action failed. httpx.ConnectError: ..."); look at
+    # the wrapped exceptions too (3.11.0).
+    causes=_causes(err)
+    cause_names={cls.__name__ for cause in causes for cls in type(cause).__mro__}
+    if any(isinstance(cause,(TimeoutError,ConnectionError)) for cause in causes) or cause_names & NETWORK_ERRORS:
+        return Failure("network",True,retry_after)
+    if any(x in detail for x in NETWORK_HINTS):
         return Failure("network",True,retry_after)
     return Failure("unknown",True,retry_after)
+
+
+# Exception classes of httpx/aiohttp/telegram that mean "could not reach the provider".
+NETWORK_ERRORS = frozenset(("ConnectError","ConnectTimeout","ReadTimeout","WriteTimeout","PoolTimeout",
+                            "ReadError","WriteError","RemoteProtocolError","NetworkError","TimedOut",
+                            "ClientConnectorError","ClientConnectionError","ServerDisconnectedError",
+                            "ClientOSError","ServerTimeoutError"))
+NETWORK_HINTS = ("timed out","timeout","connection reset","network unreachable","service unavailable",
+                 "temporary failure","connecterror","connect error","connection refused","connection aborted",
+                 "readtimeout","remoteprotocolerror","server disconnected","name resolution",
+                 "name or service not known","cannot connect")
+
+
+def _causes(err, limit=5):
+    """Wrapped exceptions (__cause__/__context__), nearest first."""
+    found=[]
+    current=err
+    while len(found)<limit:
+        current=current.__cause__ or current.__context__
+        if current is None or current in found:
+            break
+        found.append(current)
+    return found
 
 
 # max_attempts 0 = unlimited; max_hours = give up after this long in a failing state

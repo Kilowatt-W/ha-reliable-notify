@@ -962,7 +962,7 @@ RN_TRANSLATIONS.push(...[
   ['Ausweichziel bei endgültigem Fehler','Fallback target after final failure'],
   ['Fehleranalyse','Failure analysis'],
   ['Keine Fehler im gewählten Zeitraum.','No failures in the selected period.'],
-  ['Endgültig fehlgeschlagene, abgelaufene und gerade wiederholte Nachrichten, gruppiert nach Ursache und Ziel. Der Fehlertext ist bereinigt (Adressen, Token und IDs sind maskiert).','Finally failed, expired and currently retried notifications, grouped by cause and target. The error text is sanitised (addresses, tokens and IDs are masked).'],
+  ['Endgültig fehlgeschlagene, abgelaufene und wiederholte Nachrichten sowie einzelne Fehlversuche, gruppiert nach Ursache und Ziel. Der Fehlertext ist bereinigt (Adressen, Token und IDs sind maskiert).','Finally failed, expired and retried notifications and single failed attempts, grouped by cause and target. The error text is sanitised (addresses, tokens and IDs are masked).'],
   ['Ursache','Cause'],
   ['Status','Status'],
   ['Ziel','Target'],
@@ -1111,6 +1111,84 @@ RN_TRANSLATIONS.push(...[
   ['Auch Glocken-Benachrichtigungen (persistent_notification.create)','Also bell notifications (persistent_notification.create)'],
   ['Nicht protokollieren (Aktionen oder Entitäten)','Do not record (actions or entities)'],
 ]);
+// 3.11.0: settings as forms, "My notifications" and readable history entries.
+RN_TRANSLATIONS.push(...[
+  ['nach {count} Versuchen','after {count} attempts'],
+  ['Fehlversuche (24 h):','Failed attempts (24 h):'],
+  ['Seit der Installation: {count}','Since installation: {count}'],
+  ['Letzte Zustellversuche','Recent delivery attempts'],
+  ['Fehlversuch (danach wiederholt)','Failed attempt (then retried)'],
+  ['Wiederholungen, Ruhezeiten, Limits und Aufbewahrung werden in Reliable Notify unter Einstellungen bearbeitet.','Retries, quiet hours, limits and retention are edited in Reliable Notify under Settings.'],
+  ['Einstellungen öffnen','Open settings'],
+  ['Heute','Today'],['Gestern','Yesterday'],['Zeit','Time'],['Antwort','Reply'],
+  ['Verknüpfte Seite öffnen','Open linked page'],
+  ['Meine Benachrichtigungen','My notifications'],
+  ['In Titel und Text suchen','Search title and text'],
+  ['Benutzer','User'],['Ich','Me'],['Alle Benutzer','All users'],
+  ['Diesem Benutzer ist noch kein Gerät zugeordnet. Die Companion-App mit diesem Benutzer anmelden oder unter Reliable Notify → Einstellungen → „Meine Benachrichtigungen“ Ziele zuordnen.',
+   'No device is assigned to this user yet. Sign in to the Companion app with this user or assign targets under Reliable Notify → Settings → “My notifications”.'],
+  ['Reliable Notify – Meine Benachrichtigungen','Reliable Notify – My notifications'],
+  ['Die letzten Benachrichtigungen an die eigenen Geräte, für alle Benutzer','The latest notifications sent to your own devices, for every user'],
+  ['Zahl erforderlich','number required'],
+  ['Keine Einträge','No entries'],
+  ['Alle Betriebsoptionen lassen sich hier einstellen. Nach dem Speichern lädt Reliable Notify kurz neu; wartende Nachrichten bleiben erhalten. Neue Ziele und Empfänger unter „Ziele & Personen“ anlegen; Profile und Vorlagen in den gleichnamigen Bereichen bearbeiten.',
+   'All operating options can be set here. After saving, Reliable Notify reloads briefly; waiting notifications are kept. Create new targets and recipients under “Targets & people”; edit profiles and templates in their own sections.'],
+  ['Kein Standardziel','No default target'],
+  ['Allgemein','General'],
+  ['Grundeinstellungen für Zustellung, Vorfälle und den täglichen Fehlerbericht.','Basic settings for delivery, incidents and the daily failure report.'],
+  ['Nicht spiegeln','Do not mirror'],['Als Glocken-Benachrichtigung','As a bell notification'],['Als Reparaturmeldung','As a repair issue'],
+  ['Kein täglicher Bericht','No daily report'],
+  ['Standardziel (für Nachrichten ohne Empfänger)','Default target (for notifications without recipients)'],
+  ['Optional. Reliable-Notify-Entitäten sind ausgeschlossen.','Optional. Reliable Notify entities are excluded.'],
+  ['Prüfintervall der Warteschlange (Sekunden)','Queue check interval (seconds)'],
+  ['Fehlgeschlagene Nachrichten aufbewahren (Tage)','Keep failed notifications (days)'],
+  ['Vorfälle zusätzlich anzeigen','Also show incidents'],
+  ['Täglicher Fehlerbericht an','Daily failure report to'],
+  ['Nur wenn es Fehler gab.','Only when there were failures.'],
+  ['Uhrzeit des Berichts','Report time'],
+  ['Klassische notify.reliable_*-Aktionen bereitstellen','Provide classic notify.reliable_* actions'],
+  ['Companion-Benachrichtigungen nach Nachrichtentyp gruppieren','Group Companion notifications by message type'],
+  ['Vorfälle nur durch Administratoren quittieren','Only administrators acknowledge incidents'],
+  ['Schlägt eine Zustellung fehl, versucht Reliable Notify es erneut. Der Abstand verdoppelt sich mit jedem Versuch, bis zum Höchstabstand.',
+   'When a delivery fails, Reliable Notify tries again. The interval doubles with every attempt, up to the maximum interval.'],
+  ['Während der Ruhezeit warten Nachrichten bis zum Ende; erlaubte Prioritäten gehen sofort raus. Ziele und Personen können eigene Ruhezeiten haben.',
+   'During quiet hours notifications wait until the end; allowed priorities are sent right away. Targets and people can have their own quiet hours.'],
+  ['Ruhezeiten aktiv','Quiet hours on'],['Beginn','Start'],['Ende','End'],
+  ['Während der Ruhezeit trotzdem senden','Send anyway during quiet hours'],
+  ['Schützt vor Nachrichtenfluten an ein einzelnes Ziel.','Protects a single target from floods of notifications.'],
+  ['Nachrichten mit strategy: digest werden so lange gesammelt und dann gemeinsam gesendet.','Notifications with strategy: digest are collected this long and then sent together.'],
+  ['Beginn und Ende angeben.','Enter start and end.'],
+  ['Beginn und Ende müssen sich unterscheiden.','Start and end must differ.'],
+  ['Wie lange gesendete Nachrichten im Archiv und unter „Meine Benachrichtigungen“ bleiben. 0 = nach dem Versand löschen. Eigene Nachrichtentypen (message_type) können eigene Fristen haben.',
+   'How long sent notifications stay in the archive and under “My notifications”. 0 = delete after sending. Own message types (message_type) can have their own periods.'],
+  ['Typ {type}','Type {type}'],
+  ['Nachrichtentyp, z. B. waschmaschine','Message type, e.g. washing_machine'],
+  ['Typ hinzufügen','Add type'],
+  ['Typ: Kleinbuchstaben, Ziffern und _ (beginnt mit einem Buchstaben).','Type: lower-case letters, digits and _ (starting with a letter).'],
+  ['Hinzufügen','Add'],
+  ['Bitte eine Aktion oder Entität wie notify.mobile_app_handy angeben.','Enter an action or entity such as notify.mobile_app_phone.'],
+  ['Jeder Benutzer sieht auf der Seite „Meine Benachrichtigungen“ die Nachrichten seiner eigenen Geräte. Companion-Apps werden über die Anmeldung in der App automatisch zugeordnet; weitere Ziele (z. B. einen eigenen Telegram-Chat) hier ergänzen.',
+   'On the page “My notifications” every user sees the notifications of their own devices. Companion apps are assigned automatically by the login in the app; add further targets (e.g. an own Telegram chat) here.'],
+  ['Nichts (App öffnet die Startseite)','Nothing (the app opens the start page)'],
+  ['Seite „Meine Benachrichtigungen“','Page “My notifications”'],
+  ['Eigene Adresse','Own address'],
+  ['Eigene Adresse (Pfad in HA oder https://…)','Own address (path in HA or https://…)'],
+  ['Tippen auf eine App-Benachrichtigung öffnet','Tapping an app notification opens'],
+  ['Gilt für Benachrichtigungen, die Reliable Notify an die Companion-App sendet und die kein eigenes Ziel (clickAction/url) haben. Die angetippte Nachricht wird hervorgehoben.',
+   'Applies to notifications Reliable Notify sends to the Companion app without their own target (clickAction/url). The tapped notification is highlighted.'],
+  ['„Meine Benachrichtigungen“ in der Seitenleiste anzeigen','Show “My notifications” in the sidebar'],
+  ['Ohne Eintrag bleibt die Seite über das Antippen und die Adresse erreichbar.','Without the entry the page is still reached by tapping and by its address.'],
+  ['Seite öffnen','Open page'],
+  ['Zuordnung je Benutzer','Assignment per user'],
+  ['Automatisch: {items}','Automatic: {items}'],
+  ['Keine Companion-App mit diesem Benutzer angemeldet.','No Companion app is signed in with this user.'],
+  ['Keine weiteren Ziele vorhanden.','No further targets available.'],
+  ['Adresse muss mit / oder https:// beginnen.','The address must start with / or https://.'],
+  ['Im Testmodus werden Nachrichten nur zurückgestellt und nicht gesendet. Das Loglevel bestimmt, was Reliable Notify je Transport ins HA-Protokoll schreibt.',
+   'In test mode notifications are only staged and not sent. The log level decides what Reliable Notify writes to the HA log per transport.'],
+  ['Weiterhin enthalten: {name}','Still included: {name}'],
+  ['Noch keine Ziele angelegt.','No targets created yet.'],
+]);
 export const RN_VALUE_LABELS = {
   source:{reliable:['Reliable Notify','Reliable Notify'],direct:['Direkt','Direct'],all:['Alle Quellen','All sources']},
   origin_kind:{automation:['Automation','Automation'],script:['Skript','Script'],user:['Benutzer','User'],unknown:['Unbekannt','Unknown']},
@@ -1158,7 +1236,7 @@ export function rnTranslate(hass, text, values={}) {
   return String(translated).replace(/\{(\w+)\}/g,(match,key)=>Object.hasOwn(values,key)?String(values[key]):match);
 }
 
-/* Reliable Notify v3.10.0 - interactive, admin-only Home Assistant Lovelace card. */
+/* Reliable Notify v3.11.0 - interactive, admin-only Home Assistant Lovelace card. */
 // Semantic styling is keyed by section/action, independent from translated labels.
 export const RN_SECTIONS = {
   messages:{icon:'mdi:bell-badge-outline',tone:'teal'},
@@ -1271,7 +1349,7 @@ class ReliableNotifyCard extends HTMLElement {
       root.querySelector('.rn-message-overlay')?.remove();
       const panel=document.createElement('section');panel.className='rn-message-overlay';
       const close=document.createElement('button');close.textContent=this.t('Close');rnDecorate(close,'mdi:close','slate');close.addEventListener('click',()=>panel.remove());
-      const heading=document.createElement('h3');heading.textContent=(entry.title||this.t('Notification'))+' #'+entry.id;rnDecorate(heading,'mdi:email-open-outline','teal');
+      const heading=document.createElement('h3');heading.textContent=(rnPlain(entry.title).trim()||this.t('Notification'))+' #'+entry.id;rnDecorate(heading,'mdi:email-open-outline','teal');
       const meta=document.createElement('div');meta.className='muted';
       meta.textContent=[rnValueLabel(this._hass,'status',entry.status),rnValueLabel(this._hass,'priority',entry.priority),entry.target,new Date(entry.created_at*1000).toLocaleString(rnLanguage(this._hass))].join(' • ');
       const body=document.createElement('pre');body.style.whiteSpace='pre-wrap';body.style.overflowWrap='anywhere';body.textContent=entry.message;
@@ -1302,7 +1380,7 @@ class ReliableNotifyCard extends HTMLElement {
       root.querySelector('.rn-message-overlay')?.remove();
       const panel=document.createElement('section');panel.className='rn-message-overlay';
       const close=document.createElement('button');close.textContent=this.t('Close');rnDecorate(close,'mdi:close','slate');close.addEventListener('click',()=>panel.remove());
-      const heading=document.createElement('h3');heading.textContent=(entry.title||this.t('Notification'))+' · '+rnValueLabel(this._hass,'source','direct');rnDecorate(heading,'mdi:bell-outline','orange');
+      const heading=document.createElement('h3');heading.textContent=(rnPlain(entry.title).trim()||this.t('Notification'))+' · '+rnValueLabel(this._hass,'source','direct');rnDecorate(heading,'mdi:bell-outline','orange');
       const meta=document.createElement('div');meta.className='muted';
       meta.textContent=[rnValueLabel(this._hass,'status',entry.status),entry.service,new Date(entry.occurred_at*1000).toLocaleString(rnLanguage(this._hass))].join(' • ');
       const rows=document.createElement('dl');
@@ -1347,7 +1425,9 @@ class ReliableNotifyCard extends HTMLElement {
         const when=new Date(entry.occurred_at*1000).toLocaleString(rnLanguage(this._hass));
         const sourceLabel=rnValueLabel(this._hass,'source',entry.source);
         const who=entry.source==='direct'?this.originText(entry):'';
-        button.textContent=[sourceLabel,when,entry.title||(entry.targets||[]).join(', ')||entry.service,rnValueLabel(this._hass,'status',entry.status),who].filter(Boolean).join(' · ');
+        const name=rnPlain(entry.title).trim()||rnPlain(entry.excerpt).replace(/\s+/g,' ').trim().slice(0,80)||(entry.targets||[]).map(t=>rnRouteLabel(this._labels,t)).join(', ')||entry.service;
+        const tries=(entry.attempts||0)>1?this.t('nach {count} Versuchen',{count:entry.attempts}):'';
+        button.textContent=[sourceLabel,when,name,rnValueLabel(this._hass,'status',entry.status),tries,who].filter(Boolean).join(' · ');
         button.dataset.source=entry.source;
         rnDecorate(button,entry.source==='direct'?'mdi:bell-outline':'mdi:bell-check-outline',entry.source==='direct'?'orange':'teal');
         button.addEventListener('click',()=>entry.source==='direct'?this.showExternalMessage(entry.id):this.showArchiveMessage(entry.id));
@@ -1394,20 +1474,21 @@ class ReliableNotifyCard extends HTMLElement {
     style.textContent+=RN_UI_STYLES;
     style.textContent+=`.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:16px 0}.tabs{display:flex;flex-wrap:wrap;gap:8px}details{border:1px solid var(--divider-color);border-radius:12px;padding:12px;margin:12px 0;background:color-mix(in srgb,var(--rn-blue) 3%,var(--card-background-color))}summary{cursor:pointer;font-weight:600}ha-card{border-radius:16px;border-top:4px solid var(--rn-teal)}th.rn-icon-label{display:table-cell;white-space:nowrap}th ha-icon{vertical-align:middle;margin-right:6px}button{gap:6px}.actions button{margin:3px}tbody tr:hover{background:var(--secondary-background-color)}`;
     root.append(style);
+    this._labels=data.labels||{};
     const card = document.createElement('ha-card');
     const heading = document.createElement('h2'); heading.textContent = this.config.title || 'Reliable Notify'; rnDecorate(heading,this.config.icon||'mdi:bell-check-outline','teal');card.append(heading);
     const stats = document.createElement('div'); stats.className='stats';
     const free = data.storage.free_bytes == null ? this.t('unknown') : `${(data.storage.free_bytes/1048576).toFixed(0)} MiB`;
-    for(const [label,value,icon,tone] of [
+    for(const [label,value,icon,tone,hint] of [
       [this.t('Wartend:'),data.count,'mdi:tray-arrow-down','blue'],
       [this.t('Dead letters'),data.dead,'mdi:email-alert-outline','orange'],
       [this.t('Versendet:'),data.metrics.sent||0,'mdi:send-check-outline','teal'],
-      [this.t('Fehler:'),data.metrics.failures||0,'mdi:alert-circle-outline','red'],
+      [this.t('Fehlversuche (24 h):'),data.recent_failures??0,'mdi:alert-circle-outline','red',this.t('Seit der Installation: {count}',{count:data.metrics.failures||0})],
       [this.t('Freier Speicher:'),free,'mdi:harddisk','purple']]){
       const tile=document.createElement('div');tile.className='rn-stat';tile.dataset.tone=tone;tile.append(rnIcon(icon));
       const text=document.createElement('div'),caption=document.createElement('div'),amount=document.createElement('div');
       caption.className='rn-stat-label';caption.textContent=label;amount.className='rn-stat-value';amount.textContent=value;
-      text.append(caption,amount);tile.append(text);stats.append(tile);
+      text.append(caption,amount);tile.append(text);if(hint)tile.title=hint;stats.append(tile);
     }
     card.append(stats);
     const tabs=document.createElement('div');tabs.className='tabs';
@@ -1482,81 +1563,17 @@ class ReliableNotifyCard extends HTMLElement {
     }
     if(!rows.length){const tr=document.createElement('tr');const td=document.createElement('td');td.colSpan=7;td.className='muted';td.textContent=this.t('No messages');tr.append(td);table.append(tr);}
     wrap.append(table);card.append(wrap);
-    const details=document.createElement('details');const summary=document.createElement('summary');summary.textContent=this.t('Retry policies and history');rnDecorate(summary,'mdi:history','blue');details.append(summary);
-    const policyTitle=document.createElement('p');policyTitle.textContent=this.t('Retry policies (0 attempts = unlimited)');details.append(policyTitle);
-    const policyFields={};
-    for(const [priority, values] of Object.entries(data.policies)) {
-      const row=document.createElement('div');row.style.margin='8px 0';
-      const label=document.createElement('strong');label.textContent=rnValueLabel(this._hass,'priority',priority)+' ';row.append(label);
-      policyFields[priority]={};
-      const fieldNames={max_attempts:'Maximale Versuche (0 = unbegrenzt)',base_seconds:'Basisabstand (Sekunden)',max_delay:'Maximaler Abstand (Sekunden)',max_hours:'Aufgeben nach Stunden mit Fehlern (0 = nie)'};
-      for(const [key,val] of Object.entries(values)) {
-        const name=document.createElement('label');name.textContent=(fieldNames[key]?this.t(fieldNames[key]):key)+' ';
-        const input=document.createElement('input');input.type='number';input.min=key==='max_attempts'||key==='max_hours'?'0':'1';
-        input.max=key==='max_attempts'?'10000':key==='max_delay'?'86400':key==='max_hours'?'720':'3600';
-        input.value=val;input.style.width='68px';input.style.marginRight='8px';
-        policyFields[priority][key]=input;name.append(input);row.append(name);
-      }
-      details.append(row);
-    }
-    const save=document.createElement('button');save.textContent=this.t('Save retry policies');rnDecorate(save,'mdi:content-save-outline','teal');
-    save.addEventListener('click',async()=>{
-      const policies={};
-      for(const [priority, fields] of Object.entries(policyFields)) {
-        policies[priority]={};
-        for(const [key,input] of Object.entries(fields)) policies[priority][key]=Number(input.value);
-      }
-      try {await this._hass.callWS({type:'reliable_notify/set_retry_policies',policies}); await this.refresh();}
-      catch(error){alert(this.t('Cannot save retry policies: ')+error.message);}
-    });
-    details.append(save);
+    const details=document.createElement('details');const summary=document.createElement('summary');summary.textContent=this.t('Letzte Zustellversuche');rnDecorate(summary,'mdi:history','blue');details.append(summary);
     const recent=document.createElement('div');recent.textContent=(data.history||[]).slice(0,15).map(r=>`#${r.id} ${rnValueLabel(this._hass,'status',r.status)} ${r.action} (${r.attempts})`).join('\n');recent.style.whiteSpace='pre-line';details.append(recent);card.append(details);
-    const smartBox=document.createElement('details');
-    const smartHeading=document.createElement('summary');
-    smartHeading.textContent=this.t('Smart notifications: quiet hours, rate limit, digest');rnDecorate(smartHeading,'mdi:weather-night','purple');
-    smartBox.append(smartHeading);
-    const current=data.smart||{};
-    const policyInput=document.createElement('textarea');
-    policyInput.rows=6;policyInput.style.width='100%';
-    policyInput.value=JSON.stringify(current.quiet_hours||{},null,2);
-    const settingsRow=document.createElement('div');
-    const maxRate=document.createElement('input');maxRate.type='number';maxRate.min='1';maxRate.max='1000';
-    maxRate.value=current.rate_limit_per_minute||10;maxRate.style.width='85px';
-    const digest=document.createElement('input');digest.type='number';digest.min='10';digest.max='3600';
-    digest.value=current.digest_window_seconds||300;digest.style.width='85px';
-    const rateLabel=document.createElement('label');rateLabel.textContent=this.t('Max sends/min/target ');rateLabel.append(maxRate);
-    const digestLabel=document.createElement('label');digestLabel.textContent=this.t(' Digest seconds ');digestLabel.append(digest);
-    settingsRow.append(rateLabel,digestLabel);
-    const saveSmart=document.createElement('button');saveSmart.textContent=this.t('Save smart settings');rnDecorate(saveSmart,'mdi:content-save-outline','teal');
-    saveSmart.addEventListener('click',async()=>{
-      try {
-        await this._hass.callWS({type:'reliable_notify/set_smart_settings',
-          quiet_hours:JSON.parse(policyInput.value),
-          rate_limit_per_minute:Number(maxRate.value),
-          digest_window_seconds:Number(digest.value)});
-        await this.refresh();
-      }catch(e){alert(this.t('Smart settings: ')+e.message);}
+    // 3.11.0: retries, quiet hours and retention are edited as forms in the panel settings.
+    const settingsHint=document.createElement('p');settingsHint.className='muted';
+    settingsHint.textContent=this.t('Wiederholungen, Ruhezeiten, Limits und Aufbewahrung werden in Reliable Notify unter Einstellungen bearbeitet.');rnDecorate(settingsHint,'mdi:cog-outline','slate');
+    const openSettings=document.createElement('a');openSettings.textContent=this.t('Einstellungen öffnen');openSettings.href='/reliable-notify?section=settings';rnDecorate(openSettings,'mdi:cog-outline','slate');
+    openSettings.addEventListener('click',event=>{
+      const navigate=new CustomEvent('rn-navigate',{detail:{section:'settings'},bubbles:true,composed:true,cancelable:true});
+      this.dispatchEvent(navigate);if(navigate.defaultPrevented)event.preventDefault();
     });
-    smartBox.append(policyInput,settingsRow,saveSmart);card.append(smartBox);
-    const retentionBox=document.createElement('details');
-    const retentionHeading=document.createElement('summary');
-    retentionHeading.textContent=this.t('Archive retention by type (days; 0 = purge on send)');rnDecorate(retentionHeading,'mdi:archive-clock-outline','orange');
-    retentionBox.append(retentionHeading);
-    const retentionEditor=document.createElement('textarea');
-    retentionEditor.value=JSON.stringify(data.retention||{},null,2);
-    retentionEditor.rows=7;retentionEditor.style.width='100%';
-    retentionEditor.setAttribute('aria-label',this.t('Archive retention rules JSON'));
-    const retentionSave=document.createElement('button');
-    retentionSave.textContent=this.t('Save archive retention');rnDecorate(retentionSave,'mdi:content-save-outline','teal');
-    retentionSave.addEventListener('click',async()=>{
-      try {
-        const retention=JSON.parse(retentionEditor.value);
-        await this._hass.callWS({type:'reliable_notify/set_archive_retention',retention});
-        await this.refresh();
-      } catch(e) { alert(this.t('Archive retention: ')+e.message); }
-    });
-    retentionBox.append(retentionEditor,retentionSave);
-    card.append(retentionBox);
+    settingsHint.append(' ',openSettings);card.append(settingsHint);
     const archive=document.createElement('details');
     const archiveHeading=document.createElement('summary');archiveHeading.textContent=this.t('Notification archive (per-type retention, max 2000 completed)');rnDecorate(archiveHeading,'mdi:archive-outline','indigo');archive.append(archiveHeading);
     const search=document.createElement('input');search.type='search';search.placeholder=this.t('Search full notification text');search.style.margin='10px 8px 10px 0';
@@ -1581,3 +1598,228 @@ window.customCards=window.customCards||[];
 // The card picker has no hass object yet; HA sets the page language on <html lang>.
 window.customCards.push({type:'reliable-notify-card',name:'Reliable Notify',
   description:rnTranslate(rnPageLanguage(),'Persistente Benachrichtigungswarteschlange mit Verwaltung')});
+
+// 3.11.0: plain text for display. Telegram Markdown/HTML marks (**bold**, <b>) are removed;
+// stored messages stay unchanged. Entity IDs keep their underscores.
+export function rnPlain(text) {
+  return String(text??'').replace(/<[^>]{1,200}>/g,'').replace(/\*\*|__|`/g,'')
+    .replace(/(^|[\s(])[*_~]([^\s*_~](?:[^*_~\n]*[^\s*_~])?)[*_~](?=$|[\s).,!?:;])/g,'$1$2')
+    .replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&');
+}
+function rnSafeImage(value) {
+  const text=String(value||'');
+  return /^\/(?!\/)\S+$/.test(text)||/^https:\/\/\S+$/i.test(text)?text:'';
+}
+function rnChannelIcon(service) {
+  const text=String(service||'');
+  return text.includes('mobile_app')?'mdi:cellphone-message':text.includes('telegram')?'mdi:send-outline':
+    text.includes('smtp')||text.includes('mail')?'mdi:email-outline':text.startsWith('persistent_notification')?'mdi:bell-badge-outline':'mdi:bell-outline';
+}
+
+/* "My notifications": the notifications that reached the viewer's own devices (every HA user). */
+class ReliableNotifyHistoryCard extends HTMLElement {
+  t(text, values={}) { return rnTranslate(this._hass,text,values); }
+  setConfig(config) {
+    const limit=Number(config?.limit??50);
+    this.config={...(config||{}),limit:Number.isInteger(limit)&&limit>=1&&limit<=200?limit:50};
+    if(!this.shadowRoot)this.attachShadow({mode:'open'});
+    this._search='';this._user=this.config.user_id||'';
+    if(this._hass)this.load();
+  }
+  static getStubConfig() { return {}; }
+  getCardSize() { return 6; }
+  set hass(value) {
+    const first=!this._hass;
+    const changedLanguage=this._hass&&rnLanguage(this._hass)!==rnLanguage(value);
+    this._hass=value;
+    if(!this.config)this.setConfig({});
+    if(first){this._start();this.load();}
+    else if(changedLanguage)this.load();
+  }
+  connectedCallback() {
+    // Tapping another notification while the page is open only changes the address.
+    this._onLocation=()=>{if(this.highlighted()!==this._shownHighlight)this.load();};
+    window.addEventListener('location-changed',this._onLocation);window.addEventListener('popstate',this._onLocation);
+    if(this._hass&&!this._timer){this._start();this.load();}
+  }
+  disconnectedCallback() {
+    window.removeEventListener('location-changed',this._onLocation);window.removeEventListener('popstate',this._onLocation);
+    if(this._timer)clearInterval(this._timer);this._timer=null;
+    if(this._unsubscribe)this._unsubscribe();this._unsubscribe=null;
+  }
+  async _start() {
+    if(!this._timer)this._timer=setInterval(()=>this.load(true),60000);
+    // Only administrators may subscribe to Reliable Notify's own events; others refresh every minute.
+    if(this._hass?.user?.is_admin&&this._hass.connection?.subscribeEvents&&!this._unsubscribe){
+      try{this._unsubscribe=await this._hass.connection.subscribeEvents(()=>this.load(true),'reliable_notify_updated');}catch(_){/* periodic refresh */}
+    }
+  }
+  highlighted() {
+    const value=new URLSearchParams(window.location.search).get('rn_message');
+    return value&&/^\d+$/.test(value)?Number(value):null;
+  }
+  // background: periodic refresh; it never interrupts typing in the search field.
+  async load(background=false) {
+    if(!this._hass||!this.shadowRoot)return;
+    if(background&&['INPUT','SELECT'].includes(this.shadowRoot.activeElement?.tagName))return;
+    if(this._loading){this._again=this._again||!background;return;}
+    this._loading=true;
+    try{
+      const request={type:'reliable_notify/my_history',limit:this.config.limit,search:this._search};
+      if(this._user)request.user_id=this._user;
+      const tapped=this._search?null:this.highlighted();if(tapped)request.message_id=tapped;
+      this.render(await this._hass.callWS(request));
+    }catch(e){this.render(null,e);}
+    finally{this._loading=false;}
+    if(this._again){this._again=false;await this.load();}
+  }
+  dayLabel(date) {
+    const today=new Date();today.setHours(0,0,0,0);
+    const day=new Date(date);day.setHours(0,0,0,0);
+    const diff=Math.round((today-day)/86400000);
+    if(diff===0)return this.t('Heute');
+    if(diff===1)return this.t('Gestern');
+    return day.toLocaleDateString(rnLanguage(this._hass),{weekday:'long',day:'numeric',month:'long'});
+  }
+  entry(item, highlight, open) {
+    const lang=rnLanguage(this._hass);
+    const box=document.createElement('details');box.className='rn-entry';
+    box.dataset.source=item.source;box.dataset.priority=item.priority||'info';box.dataset.status=item.status||'';
+    const tone=item.priority==='critical'?'red':item.priority==='warning'?'amber':item.source==='direct'?'orange':'teal';
+    box.dataset.tone=tone;
+    const summary=document.createElement('summary');
+    const icon=rnIcon(rnChannelIcon(item.service));
+    const time=document.createElement('span');time.className='rn-time';
+    time.textContent=new Date(item.occurred_at*1000).toLocaleTimeString(lang,{hour:'2-digit',minute:'2-digit'});
+    const text=document.createElement('span');text.className='rn-text';
+    const title=rnPlain(item.title).trim(),message=rnPlain(item.message).trim();
+    const strong=document.createElement('strong');strong.textContent=title||message.split('\n')[0]||this.t('Benachrichtigung');
+    text.append(strong);
+    if(title&&message){const excerpt=document.createElement('span');excerpt.className='rn-excerpt';excerpt.textContent=message.replace(/\s+/g,' ');text.append(excerpt);}
+    summary.append(icon,time,text);
+    const badges=[];
+    if(item.priority==='critical'||item.priority==='warning')badges.push([rnValueLabel(this._hass,'priority',item.priority),tone]);
+    if(['dead','expired','dead_expired','cancelled'].includes(item.status))badges.push([rnValueLabel(this._hass,'status',item.status),'red']);
+    else if(['retry','queued','staged'].includes(item.status))badges.push([rnValueLabel(this._hass,'status',item.status),'amber']);
+    else if(item.status==='answered')badges.push([rnValueLabel(this._hass,'status','answered'),'teal']);
+    if((item.attempts||0)>1&&item.status==='sent')badges.push([this.t('nach {count} Versuchen',{count:item.attempts}),'slate']);
+    for(const [label,badgeTone] of badges){const badge=document.createElement('span');badge.className='rn-badge';badge.dataset.tone=badgeTone;badge.textContent=label;summary.append(badge);}
+    box.append(summary);
+    const body=document.createElement('div');body.className='rn-body';
+    if(message){const pre=document.createElement('p');pre.className='rn-message';pre.textContent=message;body.append(pre);}
+    const image=rnSafeImage(item.details?.image);
+    if(image){const img=document.createElement('img');img.src=image;img.alt='';img.loading='lazy';img.addEventListener('error',()=>img.remove());body.append(img);}
+    const meta=document.createElement('dl');
+    const add=(label,value)=>{if(!value)return;const dt=document.createElement('dt');dt.textContent=label;const dd=document.createElement('dd');dd.textContent=value;meta.append(dt,dd);};
+    add(this.t('Zeit'),new Date(item.occurred_at*1000).toLocaleString(lang));
+    add(this.t('Ziel'),(item.targets||[]).map(name=>this._labels?.[name]||name).join(', '));
+    add(this.t('Quelle'),rnValueLabel(this._hass,'source',item.source));
+    if(item.origin_name)add(this.t('Absender'),item.origin_name);
+    add(this.t('Status'),rnValueLabel(this._hass,'status',item.status));
+    if((item.details?.actions||[]).length)add(this.t('Schaltflächen'),item.details.actions.map(a=>a.title||a.action).join(', '));
+    if(item.answer)add(this.t('Antwort'),item.answer);
+    body.append(meta);
+    const link=item.details?.url;
+    if(link){const a=document.createElement('a');a.href=link;a.textContent=this.t('Verknüpfte Seite öffnen');rnDecorate(a,'mdi:open-in-new','blue');
+      if(/^https?:/i.test(link)){a.target='_blank';a.rel='noopener noreferrer';}body.append(a);}
+    box.append(body);
+    box.dataset.key=item.source+':'+item.id;box.open=open;if(highlight)box.classList.add('rn-highlight');
+    return box;
+  }
+  render(data, error=null) {
+    const root=this.shadowRoot;
+    const opened=new Set([...root.querySelectorAll('details.rn-entry')].filter(node=>node.open).map(node=>node.dataset.key));
+    root.replaceChildren();
+    const style=document.createElement('style');
+    style.textContent=RN_UI_STYLES+`
+      :host{display:block;color:var(--primary-text-color)}ha-card{padding:16px;border-radius:16px;border-top:4px solid var(--rn-teal)}
+      h2{margin:0 0 10px}.rn-tools{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+      .rn-tools input,.rn-tools select{flex:1 1 180px;min-width:0;padding:8px;border-radius:8px;border:1px solid var(--divider-color);
+        background:var(--primary-background-color);color:var(--primary-text-color)}
+      button{border:1px solid var(--divider-color);border-radius:8px;padding:6px 12px;background:var(--card-background-color);color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+      h3.rn-day{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--secondary-text-color);margin:16px 0 6px}
+      details.rn-entry{border:1px solid var(--divider-color);border-left:4px solid var(--rn-accent);border-radius:10px;margin:6px 0;
+        background:color-mix(in srgb,var(--rn-accent) 4%,var(--card-background-color))}
+      details.rn-entry summary{display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;list-style:none;min-width:0}
+      details.rn-entry summary::-webkit-details-marker{display:none}
+      details.rn-entry summary ha-icon{color:var(--rn-accent);flex:none}
+      .rn-time{font-variant-numeric:tabular-nums;color:var(--secondary-text-color);flex:none}
+      .rn-text{display:flex;flex-direction:column;min-width:0;flex:1}.rn-text strong,.rn-excerpt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .rn-excerpt{color:var(--secondary-text-color);font-size:13px}
+      details[open] .rn-text strong,details[open] .rn-excerpt{white-space:normal}details[open] .rn-excerpt{display:none}
+      .rn-badge{flex:none;font-size:12px;border-radius:999px;padding:2px 8px;border:1px solid color-mix(in srgb,var(--rn-accent) 45%,var(--divider-color));
+        background:color-mix(in srgb,var(--rn-accent) 12%,var(--card-background-color))}
+      .rn-body{padding:0 14px 12px 14px}.rn-message{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 10px;line-height:1.45}
+      .rn-body img{max-width:100%;border-radius:8px;margin:4px 0 8px}
+      dl{display:grid;grid-template-columns:max-content 1fr;gap:3px 12px;font-size:13px;margin:0 0 8px}dt{color:var(--secondary-text-color)}dd{margin:0;overflow-wrap:anywhere}
+      a.rn-icon-label{color:var(--primary-color);text-decoration:none}
+      .rn-highlight{box-shadow:0 0 0 2px var(--rn-accent)}.muted{color:var(--secondary-text-color)}
+      @media(max-width:600px){ha-card{padding:10px}details.rn-entry summary{flex-wrap:wrap;row-gap:6px}.rn-text{flex:1 1 calc(100% - 130px)}}`;
+    root.append(style);
+    const card=document.createElement('ha-card');root.append(card);
+    if(this.config.show_title!==false){const heading=document.createElement('h2');heading.textContent=this.config.title||this.t('Meine Benachrichtigungen');rnDecorate(heading,'mdi:bell-ring-outline','teal');card.append(heading);}
+    if(error){const p=document.createElement('p');p.className='muted';p.textContent=this.t('Verlauf: ')+(error.message||error);card.append(p);return;}
+    this._labels=data.labels||{};
+    const tools=document.createElement('div');tools.className='rn-tools';
+    const search=document.createElement('input');search.type='search';search.value=this._search;search.placeholder=this.t('In Titel und Text suchen');
+    search.setAttribute('aria-label',this.t('In Titel und Text suchen'));
+    search.addEventListener('keydown',event=>{if(event.key==='Enter'){this._search=search.value.trim();this.load();}});
+    tools.append(search);
+    if(Array.isArray(data.users)&&data.users.length){
+      const select=document.createElement('select');select.setAttribute('aria-label',this.t('Benutzer'));
+      for(const [value,label] of [['',this.t('Ich')],...data.users.filter(u=>u.id!==this._hass?.user?.id).map(u=>[u.id,u.name]),['__all__',this.t('Alle Benutzer')]]){
+        const option=document.createElement('option');option.value=value;option.textContent=label;select.append(option);}
+      select.value=this._user;select.addEventListener('change',()=>{this._user=select.value;this.load();});tools.append(select);
+    }
+    const refresh=document.createElement('button');refresh.type='button';refresh.textContent=this.t('Aktualisieren');rnDecorate(refresh,'mdi:refresh','cyan');
+    refresh.addEventListener('click',()=>{this._search=search.value.trim();this.load();});tools.append(refresh);
+    card.append(tools);
+    if(!data.linked){
+      const p=document.createElement('p');p.className='muted';rnDecorate(p,'mdi:cellphone-link-off','slate');
+      p.textContent=this.t('Diesem Benutzer ist noch kein Gerät zugeordnet. Die Companion-App mit diesem Benutzer anmelden oder unter Reliable Notify → Einstellungen → „Meine Benachrichtigungen“ Ziele zuordnen.');
+      card.append(p);
+    }
+    const items=data.items||[];
+    if(!items.length&&data.linked){const p=document.createElement('p');p.className='muted';p.textContent=this.t('Keine Benachrichtigungen gefunden');card.append(p);}
+    const wanted=this.highlighted();let marked=null,day='';
+    for(const item of items){
+      const label=this.dayLabel(item.occurred_at*1000);
+      if(label!==day){day=label;const h=document.createElement('h3');h.className='rn-day';h.textContent=label;card.append(h);}
+      const highlight=wanted!==null&&item.source==='reliable'&&item.id===wanted;
+      const jump=highlight&&this._shownHighlight!==wanted;
+      const node=this.entry(item,highlight,jump||opened.has(item.source+':'+item.id));if(jump)marked=node;card.append(node);
+    }
+    if(marked){this._shownHighlight=wanted;requestAnimationFrame(()=>marked.scrollIntoView?.({block:'center'}));}
+  }
+}
+if(!customElements.get('reliable-notify-history-card'))customElements.define('reliable-notify-history-card',ReliableNotifyHistoryCard);
+
+/* Page "My notifications" (/reliable-notify-history) for every user; tap target of Companion notifications. */
+class ReliableNotifyHistoryPanel extends HTMLElement {
+  set hass(value) {
+    this._hass=value;
+    if(!this._card){
+      this.attachShadow({mode:'open'});
+      const style=document.createElement('style');
+      style.textContent=`:host{display:block;min-height:100%;background:var(--primary-background-color)}
+        .toolbar{display:flex;align-items:center;gap:6px;height:56px;padding:0 8px;background:var(--app-header-background-color,var(--primary-color));
+          color:var(--app-header-text-color,var(--text-primary-color,#fff));font-size:20px}
+        .content{max-width:860px;margin:0 auto;padding:16px}@media(max-width:600px){.content{padding:8px}}`;
+      const bar=document.createElement('div');bar.className='toolbar';
+      this._menu=document.createElement('ha-menu-button');
+      this._title=document.createElement('div');bar.append(this._menu,this._title);
+      const content=document.createElement('div');content.className='content';
+      this._card=document.createElement('reliable-notify-history-card');this._card.setConfig({show_title:false});
+      content.append(this._card);this.shadowRoot.append(style,bar,content);
+    }
+    this._title.textContent=rnTranslate(value,'Meine Benachrichtigungen');
+    this._menu.hass=value;this._menu.narrow=this._narrow;
+    this._card.hass=value;
+  }
+  set narrow(value) { this._narrow=value;if(this._menu)this._menu.narrow=value; }
+  set panel(value) { this._panel=value; }
+}
+if(!customElements.get('reliable-notify-history-panel'))customElements.define('reliable-notify-history-panel',ReliableNotifyHistoryPanel);
+if(!window.customCards.some(card=>card.type==='reliable-notify-history-card'))window.customCards.push({type:'reliable-notify-history-card',
+  name:rnTranslate(rnPageLanguage(),'Reliable Notify – Meine Benachrichtigungen'),
+  description:rnTranslate(rnPageLanguage(),'Die letzten Benachrichtigungen an die eigenen Geräte, für alle Benutzer')});

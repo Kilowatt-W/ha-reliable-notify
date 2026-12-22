@@ -54,7 +54,7 @@ class ResetErrorsStoreTests(unittest.IsolatedAsyncioTestCase):
 
         result = await self.db.reset_errors()
 
-        self.assertEqual(result, {"dead_letters": 2, "history": 2, "daily": 1})
+        self.assertEqual(result, {"dead_letters": 2, "history": 3, "daily": 1})
         self.assertEqual(await self.db.dead_count(), 0)
         after = await self.db.metrics()
         self.assertNotIn("failures", after)

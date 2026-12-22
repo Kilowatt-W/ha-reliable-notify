@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.11.0
+- **My notifications for every user.** New page `/reliable-notify-history` and Lovelace card `custom:reliable-notify-history-card`: the latest notifications sent to the user's own devices (archive and recorded direct calls), by day, with search. Not limited to administrators; the filter runs on the server. Administrators can switch to another user or to all notifications.
+- **Tap target:** *Settings → My notifications* sets what tapping a Companion notification opens (nothing, *My notifications*, own address – the existing `archive_url` option). The tapped notification is expanded and highlighted, also when it is older than the listed ones. Optional sidebar entry (off by default).
+- Assignment: Companion apps by the HA user signed in to the app, channels of people whose `person` entity is linked to the user, plus targets ticked per user in the settings.
+- **Settings are form fields instead of YAML/JSON:** general options (so far only in the HA dialog), retries, quiet hours, limits, digest, archive retention with own message types, direct notifications, test mode and log levels. The Lovelace card's JSON editors are replaced by *Recent delivery attempts* and a link to the settings.
+- **Failed attempts:** every retried attempt is kept with time and cause in the delivery history and the failure analysis. The tile shows *Failed attempts (24 h)*; the counter since installation is its hover text. Transport and daily statistics and the daily report still count results, not attempts.
+- **Fix:** connection errors wrapped by HA or a client library (`httpx.ConnectError`, Telegram `TimedOut` …) are classified as network errors instead of unknown.
+- Timeline: titles without Telegram/HTML formatting, text excerpt for untitled notifications, "after n attempts". German/English.
+
 ## 3.10.0
 - **History of all notifications (optional, off by default).** *Settings → Record direct notifications* records also the notifications that bypass Reliable Notify – every `notify.*` call from automations, scripts, the UI or other integrations, optionally also `persistent_notification.create`. *Messages → History of all notifications* shows them next to the Reliable Notify archive in one timeline, with a source filter (*All / Reliable Notify / Direct*), search, the sender (automation, script, user) and a detail view (text, targets, tag/channel/group, buttons).
 - *Who sends directly* lists the senders of the last 30 days by count, with a link to the automation in the HA editor and to the automation migration – the unprotected notifications (no retries, no delivery check) to move to Reliable Notify. Counts "sent directly / through Reliable Notify" for 30 days.

@@ -101,6 +101,28 @@ Optional, off by default: *Settings → Record direct notifications*. Reliable N
 - **Notify groups:** a call to a notify group is one entry with the group as target; the calls the group makes for its members (same title and text within 3 s – a legacy group in a new context without user or run, a notify group entity in its own context to its member entities) are listed there as *Group members* instead of as entries of their own.
 - Limits: errors of a direct call (e.g. a failed Companion push) are not detected; a call that HA delivers to an event listener only later (nested event dispatch) may show *Unknown* as sender; two unrelated senders without user or run sending the same text within 3 s are shown as one entry.
 
+## My notifications (3.11.0)
+
+Page `/reliable-notify-history` for every Home Assistant user (not only administrators) and Lovelace card `custom:reliable-notify-history-card` with the latest notifications sent to the user's own devices: Reliable Notify archive plus, if *Record direct notifications* is on, direct notifications.
+
+```yaml
+type: custom:reliable-notify-history-card
+title: My notifications   # optional
+limit: 50                 # optional, 1-200
+user_id: <HA user id>     # optional, administrators only (__all__ = everyone)
+```
+
+- **Whose notification is it?** Companion apps belong to the HA user signed in to the app. Targets using these apps and the channels of a Reliable Notify person whose `person` entity is linked to the user are added automatically. Everything else (e.g. a personal Telegram chat) is ticked under *Settings → My notifications → Assignment per user*. The same setting merges two HA accounts of one person.
+- **Tap target:** *Tapping an app notification opens* sets the option `archive_url`. *My notifications* opens the page with the tapped notification expanded and highlighted (`?rn_message=<archive ID>`). Only for Companion notifications sent through Reliable Notify without their own `clickAction`/`url`.
+- **Sidebar entry:** optional, off by default; the page is reachable by its address and by tapping either way.
+- **Access:** the server filters by the signed-in user. Only administrators can request another user or everyone. Payloads, error texts and sender IDs are not part of the answer.
+- How far back it reaches follows the archive retention: with *Information: 1 day*, info notifications disappear from the page after one day.
+- The page refreshes when an administrator's connection receives an update event, otherwise every 60 seconds.
+
+## Failed attempts (3.11.0)
+
+Every failed attempt that will be retried is stored in the delivery history (status `retry`, with cause) and shown under *Statistics → Failure analysis* as *Failed attempt (then retried)*. The tile *Failed attempts (24 h)* counts retried and final failures. Transport statistics, daily statistics and the daily failure report count results only. *Settings → Reset errors* also clears the attempts.
+
 ## Troubleshooting checklist
 
 1. Check disk free bytes and maintenance integrity.

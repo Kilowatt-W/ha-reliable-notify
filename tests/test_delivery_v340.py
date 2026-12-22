@@ -135,11 +135,13 @@ class StoreTests(unittest.IsolatedAsyncioTestCase):
                              max_attempts=None, category="target_unavailable")
         with patch.object(store_module.time, "time", return_value=time.time() + 5):
             self.assertIsNone(await self.db.claim_due(lane="notify"))
-        self.assertEqual(self.column("SELECT status FROM delivery_history WHERE message_id=?", job)[0], "expired")
+        # The failed attempt is recorded as "retry" (3.11.0), the expiry after it.
+        self.assertEqual(self.column("SELECT group_concat(status) FROM delivery_history WHERE message_id=? ORDER BY history_id", job)[0],
+                         "retry,expired")
         self.assertEqual(self.column("SELECT status FROM message_archive WHERE id=?", job)[0], "expired")
         stats = await self.db.statistics(7)
         self.assertEqual(stats["transports"][0]["expired"], 1)
-        entry = stats["failures"][0]
+        entry = next(e for e in stats["failures"] if e["status"] == "expired")
         self.assertEqual((entry["category"], entry["status"], entry["target"], entry["count"]),
                          ("target_unavailable", "expired", "notify.phone", 1))
         # TTL expiry without any attempt gets its own category.

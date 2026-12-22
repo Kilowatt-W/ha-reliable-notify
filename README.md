@@ -25,6 +25,7 @@ The optional default notify entity can remain empty; unaddressed messages are st
 | Smart | Quiet hours, digest grouping, deduplication and per-destination attempt limits |
 | Data lifecycle | Configurable archive retention by type, delete-after-send, 2000-entry/32MiB cap on completed message bodies |
 | History | Optional history of **all** notifications: direct `notify.*` calls that bypass Reliable Notify are recorded with their sender (automation, script, user) next to the archive, so unprotected senders can be migrated |
+| My notifications | Page and Lovelace card for every user with the latest notifications to their own devices, opened directly by tapping an app notification |
 | Health | Queue age, transport failure counts, media/DB use, integrity check and passive WAL checkpoint |
 | Backup | Online SQLite-consistent backups with integrity verification and configurable retention |
 | Administration | Full HA sidebar panel **Reliable Notify** with staging, archives, people/routes, incident wizard, simulator, statistics and settings |
@@ -102,7 +103,7 @@ recipients:
 - **Sidebar:** `/reliable-notify` (administrators only).
 - **Lovelace:** `type: custom:reliable-notify-card`; register the resource `/reliable_notify/reliable-notify-card.js` as a JavaScript module.
 - **Alarm window (3.6.0):** `type: custom:reliable-notify-alarm-card` shows open incidents (sent with `incident:` and `acknowledgement`) to every user until someone acknowledges them, with acknowledge and snooze buttons; it is loaded automatically, no resource needed. Entities *Open incidents* and *Critical incident open*, event `reliable_notify_incident`, services `resolve`, `snooze`, `reopen`. Since 3.7.0 Reliable Notify can watch the cause (`source_entity`, `resolve_after`, `auto_close_after`); since 3.8.0 incidents can be mirrored to the notification bell or repairs, every area has its own sensor and the card has a visual editor. Since 3.8.4 `compact: true` shows one row per incident and `collapse_from` combines many non-critical incidents into one row. See `docs/OPERATIONS.md`.
-- **Archive deep links:** Set integration `archive_url` to `/reliable-notify` or a Lovelace view with the card. Non-admin users cannot read the full archive.
+- **Tap target:** *Settings → My notifications* chooses what tapping a Companion notification opens (option `archive_url`): the page *My notifications* (`/reliable-notify-history`, every user sees only their own notifications) or an own address such as a Lovelace view with `custom:reliable-notify-history-card`. The full archive stays limited to administrators.
 - [Configuration and routing](docs/CONFIGURATION.md)
 - [Transport channels and HTTP security](docs/TRANSPORTS.md)
 - [Operations, backups and recovery](docs/OPERATIONS.md)

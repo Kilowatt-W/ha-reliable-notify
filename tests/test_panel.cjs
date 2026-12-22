@@ -80,7 +80,8 @@ test('settings render every section and logging uses seven level selectors',asyn
   const {panel,box}=setup({dashboard:{policies:{info:{max_attempts:8,base_seconds:30,max_delay:1800}},retention:{info:1},
     smart:{quiet_hours:{enabled:false,start:'22:00',end:'07:00',allow_priorities:['critical']},rate_limit_per_minute:10,digest_window_seconds:300}},statistics:{}});
   await panel.settings(box);
-  assert.equal(box.querySelectorAll('h2').length,7);
+  // Intro, general, retries, quiet hours, retention, direct history, test mode, reset errors.
+  assert.equal(box.querySelectorAll('h2').length,8);
   for(const label of ['Telegram','SMTP','Companion-App','HA Notify','Webhook','ntfy','Gotify']){
     assert.equal(control(box,label).tagName,'SELECT');
     assert.equal(control(box,label).options.length,5);
@@ -381,7 +382,7 @@ test('card shows translated priorities and target display names without changing
   const data={count:1,dead:0,storage:{free_bytes:null},metrics:{},dead_letters:[],policies:{critical:{max_attempts:0,base_seconds:5,max_delay:60}},
     retention:{},smart:{},queue:[{id:3,target:'notify.mail',priority:'critical',action:'notify.send_message',attempts:0}],
     staged:[{id:7,title:'T',message:'M'}],recipient_names:['tg_buero'],labels:{tg_buero:'Telegram Büro'}};
-  for(const [language,priority,retries] of [['de','Kritisch','Maximale Versuche'],['en','Critical','Maximum attempts']]){
+  for(const [language,priority,retries] of [['de','Kritisch','Einstellungen öffnen'],['en','Critical','Open settings']]){
     card._hass={language};card.render(data);
     assert.equal(card.shadowRoot.querySelector('.rn-priority').textContent,priority);
     assert.equal(card.shadowRoot.querySelector('.rn-priority').title,'critical');
@@ -897,4 +898,128 @@ test('saved-target test is disabled until saving and uses persisted alias in Eng
   assert.equal(calls.find(c=>c.type.endsWith('/test_route')).name,'new_phone');
   assert.equal(calls.find(c=>c.type.endsWith('/test_route')).language,'en');
   assert.match(section.textContent,/Accepted by transport/);
+});
+
+test('settings use real form fields: times, priority checkboxes, retention rows and general options',async()=>{
+  const {panel,box,calls,plain}=setup({dashboard:{policies:{info:{max_attempts:0,base_seconds:30,max_delay:1800,max_hours:6}},retention:{info:1,warning:7,critical:30,waschmaschine:3},
+    smart:{quiet_hours:{enabled:true,start:'22:00',end:'07:00',allow_priorities:['critical']},rate_limit_per_minute:10,digest_window_seconds:300}},
+    statistics:{general:{retry_interval:30,dead_letter_days:30,legacy_notify_services:true,companion_grouping:true,incident_admin_only:false,
+      incident_mirror:'none',daily_report_recipient:'',daily_report_time:'08:00',target_entity:''}},
+    admin_inventory:{routes:{recipients:{tg_home:{}},groups:{},persons:{}},labels:{tg_home:'Telegram Haus'}}});
+  await panel.settings(box);
+  assert.equal(box.querySelectorAll('textarea').length,0);
+  assert.equal(box.querySelectorAll('.yaml-view').length,0);
+  const section=title=>[...box.querySelectorAll('section')].find(s=>s.querySelector('h2')?.textContent===title);
+  // Quiet hours: time inputs and one checkbox per priority.
+  const quiet=section('Ruhezeiten, Limits und Digest');
+  assert.equal(control(quiet,'Beginn').type,'time');assert.equal(control(quiet,'Ende').type,'time');
+  control(quiet,'Ende').value='06:30';control(quiet,'Warnung').click();
+  click(quiet,'Speichern');await tick();
+  assert.deepEqual(plain(calls.find(c=>c.type==='reliable_notify/set_smart_settings')),{type:'reliable_notify/set_smart_settings',
+    quiet_hours:{enabled:true,start:'22:00',end:'06:30',allow_priorities:['warning','critical']},rate_limit_per_minute:10,digest_window_seconds:300});
+  // Retention: fixed priorities plus own message types that can be added and removed.
+  const retention=section('Archiv-Aufbewahrung (Tage)');
+  assert.equal(control(retention,'Typ waschmaschine').value,'3');
+  retention.querySelector('input[aria-label="Nachrichtentyp"]').value='heizung';click(retention,'Typ hinzufügen');
+  control(retention,'Typ heizung').value='14';control(retention,'Information').value='2';
+  click(retention,'Speichern');await tick();
+  assert.deepEqual(plain(calls.find(c=>c.type==='reliable_notify/set_archive_retention').retention),{info:2,warning:7,critical:30,waschmaschine:3,heizung:14});
+  // General options of the HA dialog as fields; the report recipient is chosen from the targets.
+  const general=section('Allgemein');
+  assert.equal(control(general,'Uhrzeit des Berichts').type,'time');
+  control(general,'Täglicher Fehlerbericht an').value='tg_home';
+  control(general,'Vorfälle nur durch Administratoren quittieren').click();
+  click(general,'Speichern');await tick();
+  assert.deepEqual(plain(calls.find(c=>c.type==='reliable_notify/settings_v2'&&c.general).general),{target_entity:'',retry_interval:30,dead_letter_days:30,
+    legacy_notify_services:true,companion_grouping:true,incident_admin_only:true,incident_mirror:'none',daily_report_recipient:'tg_home',daily_report_time:'08:00'});
+  // Invalid numbers never issue a save.
+  const retry=section('Wiederholungen');
+  const before=calls.filter(c=>c.type==='reliable_notify/set_retry_policies').length;
+  retry.querySelector('fieldset[data-priority=info] input').value='-3';click(retry,'Speichern');await tick();
+  assert.equal(calls.filter(c=>c.type==='reliable_notify/set_retry_policies').length,before);
+  assert.ok(retry.querySelector('p.error'));
+});
+
+test('my notifications: tap target, sidebar and extra targets per user are saved',async()=>{
+  const history={archive_url:'',history_path:'/reliable-notify-history',sidebar:false,
+    users:[{id:'u1',name:'Wolfgang',automatic:['notify.mobile_app_tricorder','tricorder'],extra:[]},{id:'u2',name:'Bernadette',automatic:[],extra:['notify.old_entity']}],
+    recipients:[{name:'tricorder',label:'',action:'notify.mobile_app_tricorder'},{name:'tg_wolfgang',label:'Telegram Wolfgang',action:'notify.send_message'}]};
+  const {panel,box,calls,plain}=setup({dashboard:{policies:{},retention:{},smart:{}},statistics:{},user_history_settings:history});
+  await panel.settings(box);
+  const section=[...box.querySelectorAll('section')].find(s=>s.querySelector('h2')?.textContent==='Meine Benachrichtigungen');
+  assert.ok(section,'missing user history section');
+  assert.match(section.textContent,/Automatisch: notify\.mobile_app_tricorder, tricorder/);
+  control(section,'Tippen auf eine App-Benachrichtigung öffnet').value='history';
+  const cards=[...section.querySelectorAll('fieldset.user-card')];
+  // Targets that are already automatic are not offered again.
+  assert.equal(cards[0].querySelectorAll('input[type=checkbox]').length,1);
+  control(cards[0],'Telegram Wolfgang (tg_wolfgang)').click();
+  control(section,'„Meine Benachrichtigungen“ in der Seitenleiste anzeigen').click();
+  click(section,'Speichern');await tick();
+  assert.deepEqual(plain(calls.find(c=>c.type==='reliable_notify/set_user_history')),{type:'reliable_notify/set_user_history',
+    archive_url:'/reliable-notify-history',settings:{sidebar:true,users:{u1:['tg_wolfgang'],u2:['notify.old_entity']}}});
+  control(section,'Tippen auf eine App-Benachrichtigung öffnet').value='custom';
+  control(section,'Eigene Adresse (Pfad in HA oder https://…)').value='javascript:alert(1)';
+  const saves=calls.length;click(section,'Speichern');await tick();
+  assert.equal(calls.length,saves);assert.match(section.textContent,/Adresse muss mit/);
+});
+
+test('my notifications card lists own notifications readable, by day, and opens the tapped one',async()=>{
+  const now=Math.floor(Date.now()/1000);
+  const items=[
+    {source:'reliable',id:41,occurred_at:now-60,service:'notify.mobile_app_tricorder',targets:['tricorder'],title:'**Remote Info**',
+     message:'Fenster <b>Bad</b> offen',priority:'warning',status:'sent',attempts:4},
+    {source:'direct',id:41,occurred_at:now-120,service:'notify.mobile_app_tricorder',targets:['notify.mobile_app_tricorder'],title:null,
+     message:'Waschmaschine fertig',status:'called',origin_name:'Waschküche',details:{actions:[{action:'OK',title:'Erledigt'}]}}];
+  const {dom}=setup();
+  dom.window.history.replaceState(null,'','/reliable-notify-history?rn_message=41');
+  for(const [language,today,tries] of [['de','Heute','nach 4 Versuchen'],['en','Today','after 4 attempts']]){
+    const card=dom.window.document.createElement('reliable-notify-history-card');
+    const calls=[];
+    card.setConfig({});
+    card._hass={language,user:{id:'u1',is_admin:false},callWS:async msg=>{calls.push(msg);return {items,linked:true,labels:{tricorder:'TriCorder'}};}};
+    await card.load();
+    const root=card.shadowRoot;
+    assert.deepEqual(plain(calls[0]),{type:'reliable_notify/my_history',limit:50,search:'',message_id:41});
+    assert.equal(root.querySelector('h3.rn-day').textContent,today);
+    const entries=[...root.querySelectorAll('details.rn-entry')];
+    assert.equal(entries.length,2);
+    assert.equal(entries[0].querySelector('strong').textContent,'Remote Info');
+    assert.match(entries[0].querySelector('.rn-message').textContent,/^Fenster Bad offen$/);
+    assert.match(entries[0].textContent,new RegExp(tries));
+    // Only the Reliable Notify entry with that archive id is opened and highlighted.
+    assert.equal(entries[0].open,true);assert.ok(entries[0].classList.contains('rn-highlight'));
+    assert.equal(entries[1].open,false);
+    assert.equal(entries[1].querySelector('strong').textContent,'Waschmaschine fertig');
+    assert.match(entries[1].textContent,/Waschküche/);assert.match(entries[1].textContent,/Erledigt/);
+    assert.equal(root.querySelector('select'),null,'non-admins get no user picker');
+    // A background refresh keeps what the reader opened or closed.
+    entries[0].open=false;entries[1].open=true;await card.load(true);
+    assert.deepEqual([...root.querySelectorAll('details.rn-entry')].map(e=>e.open),[false,true]);
+    assert.ok(root.querySelector('details.rn-entry').classList.contains('rn-highlight'));
+  }
+  function plain(value){return JSON.parse(JSON.stringify(value));}
+});
+
+test('my notifications card lets administrators switch users and explains unlinked users',async()=>{
+  const {dom}=setup();
+  const card=dom.window.document.createElement('reliable-notify-history-card');
+  const calls=[];card.setConfig({limit:20});
+  card._hass={language:'en',user:{id:'admin',is_admin:true},connection:null,
+    callWS:async msg=>{calls.push(msg);return {items:[],linked:false,users:[{id:'admin',name:'Admin'},{id:'u2',name:'Bernadette'}]};}};
+  await card.load();
+  const select=card.shadowRoot.querySelector('select');
+  assert.deepEqual([...select.options].map(o=>o.textContent),['Me','Bernadette','All users']);
+  assert.match(card.shadowRoot.textContent,/No device is assigned to this user yet/);
+  select.value='u2';select.dispatchEvent(new dom.window.Event('change'));await tick();
+  assert.equal(calls.at(-1).user_id,'u2');assert.equal(calls.at(-1).limit,20);
+});
+
+test('display text drops Telegram formatting but keeps entity ids',()=>{
+  const {dom}=setup();
+  const plainText=dom.window.eval('rnPlain');
+  assert.equal(plainText('**Remote Info**'),'Remote Info');
+  assert.equal(plainText('<b>Brenner</b> &amp; Pumpe'),'Brenner & Pumpe');
+  assert.equal(plainText('Sensor _wichtig_ prüfen'),'Sensor wichtig prüfen');
+  assert.equal(plainText('notify.mobile_app_tricorder'),'notify.mobile_app_tricorder');
 });

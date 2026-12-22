@@ -1,5 +1,5 @@
-/* Reliable Notify Admin Panel 3.10.0 — no external CDN/dependencies. */
-import { rnTranslate, rnLanguage, rnIcon, rnDecorate, rnValueLabel, rnSlug, rnRouteLabel, RN_UI_STYLES, RN_SECTIONS } from './reliable-notify-card.js?v=3.10.0';
+/* Reliable Notify Admin Panel 3.11.0 — no external CDN/dependencies. */
+import { rnTranslate, rnLanguage, rnIcon, rnDecorate, rnValueLabel, rnSlug, rnRouteLabel, RN_UI_STYLES, RN_SECTIONS } from './reliable-notify-card.js?v=3.11.0';
 
 /* In-panel help per section (German/English). Technical names in examples stay untranslated. */
 const RN_DOCS='https://github.com/Kilowatt-W/ha-reliable-notify/blob/main/docs/';
@@ -110,15 +110,15 @@ const RN_HELP={
       'Hier direkt änderbar: Wiederholungen je Priorität, Archiv-Aufbewahrung, Ruhezeiten mit Limits sowie Testmodus und Logging.',
       'Testmodus „Nur zurückstellen“ hält Nachrichten zurück, statt sie zu senden – ideal zum Ausprobieren.',
       'Wiederholungen: „Aufgeben nach Stunden mit Fehlern“ legt fest, wie lange Reliable es versucht (Standard: info 6 h, warning 24 h, critical unbegrenzt). Wartet HA noch auf das Laden einer Integration, zählt das nicht als Versuch.',
-      'Neue Ziele werden unter „Ziele & Personen“ angelegt, nicht im HA-Dialog.',
-      'Im HA-Dialog (Allgemein): Companion-App-Benachrichtigungen nach Nachrichtentyp gruppieren und einen täglichen Fehlerbericht an ein Ziel senden lassen (nur wenn es Fehler gab).']},
+      'Neue Ziele werden unter „Ziele & Personen“ angelegt.',
+      'Allgemein: Companion-App-Benachrichtigungen nach Nachrichtentyp gruppieren und einen täglichen Fehlerbericht an ein Ziel senden lassen (nur wenn es Fehler gab).']},
     en:{intro:'Operating settings of the integration.',steps:[
-      'All options are collected in the HA dialog “Open all integration options”: optional default target, retries, quiet hours, test mode, logging and backups.',
-      'Directly editable here: retries per priority, archive retention, quiet hours with limits, and test mode and logging.',
+      'All options are form fields here: general, retries, quiet hours and limits, archive retention, recording of direct notifications, “My notifications”, test mode and logging. Saving a section applies it right away.',
+      '“My notifications”: choose what tapping an app notification opens and which targets belong to which user.',
       'Test mode “Stage only” holds notifications back instead of sending – ideal for trying things out.',
       'Retries: “Give up after hours of failures” sets how long Reliable keeps trying (default: info 6 h, warning 24 h, critical unlimited). Waiting for HA to load an integration does not count as an attempt.',
-      'New targets are created under “Targets & people”, not in the HA dialog.',
-      'In the HA dialog (General): group Companion app notifications by message type and send a daily failure report to a target (only when there were failures).']}},
+      'New targets are created under “Targets & people”.',
+      'General: group Companion app notifications by message type and send a daily failure report to a target (only when there were failures).']}},
 };
 
 // Buttons and images per transport (help of "Targets & people"). YAML stays untranslated except sample texts.
@@ -180,7 +180,9 @@ class ReliableNotifyPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({mode:'open'});
-    this._section='messages';
+    // ?section=settings opens a section directly (links from the card, 3.11.0).
+    const wanted=new URLSearchParams(window.location.search).get('section');
+    this._section=wanted&&Object.hasOwn(RN_SECTIONS,wanted)?wanted:'messages';
     this._rendered=false;
     this._hass=null;
   }
@@ -562,6 +564,18 @@ class ReliableNotifyPanel extends HTMLElement {
       pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:400px;overflow:auto}
       .footer{font-size:12px;margin-top:20px;color:var(--secondary-text-color)}
       @media(max-width:600px){.shell{padding:9px}.panel{padding:10px}.tabs button{flex:1 1 40%}}
+      .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:4px 16px;margin:6px 0}
+      .form-field{min-width:0}.form-field[hidden]{display:none}.form-field input,.form-field select{margin-bottom:4px}
+      .form-field>button{margin:0 0 10px}p.hint{font-size:12px;margin:0 0 10px;line-height:1.4}
+      .form-check{margin:8px 0}.form-check label{display:flex;align-items:center;gap:10px;font-weight:500;font-size:14px;cursor:pointer}
+      .form-check input{margin:0}.form-check p.hint{margin-left:32px}
+      fieldset.priority-card,fieldset.user-card,fieldset.check-group{border:1px solid var(--divider-color);border-radius:10px;padding:8px 12px 4px;margin:8px 0;min-width:0}
+      fieldset legend{font-weight:700;padding:0 6px}fieldset.check-group[hidden]{display:none}
+      .user-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:4px 14px}
+      .form-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+      .chip-list{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.chip-list .chip{display:inline-flex;align-items:center;gap:6px;margin:0}
+      button.chip-remove{min-height:24px;width:24px;padding:0;border-radius:50%;line-height:1}
+      section.settings-form h3{margin:18px 0 6px;font-size:16px}section.settings-form>a.rn-icon-label{display:inline-flex}
     `;
     style.textContent+=RN_UI_STYLES;
     style.textContent+=`
@@ -655,6 +669,7 @@ class ReliableNotifyPanel extends HTMLElement {
     card.addEventListener('rn-navigate',event=>{
       const section=event.detail?.section;
       if(!Object.hasOwn(RN_SECTIONS,section))return;
+      event.preventDefault?.();
       this._section=section;this._rendered=false;this.shadowRoot.replaceChildren();this.render();
     });
     box.append(card);
@@ -907,7 +922,7 @@ class ReliableNotifyPanel extends HTMLElement {
         service_not_loaded:'Die Integration des Transports (z. B. Telegram, Companion-App) ist nicht geladen. Unter Einstellungen → Geräte & Dienste prüfen.',
         target_unavailable:'Die Notify-Entität fehlt oder ist nicht verfügbar. Im Ziel eine vorhandene Entität wählen.',
         ttl_expired:'Die Nachricht war zu lange unterwegs (z. B. Ruhezeiten oder Ausfall). ttl erhöhen oder weglassen.'},
-      status:{dead:'Fehlgeschlagen',expired:'Abgelaufen',retrying:'Wird wiederholt'}};
+      status:{dead:'Fehlgeschlagen',expired:'Abgelaufen',retrying:'Wird wiederholt',retry:'Fehlversuch (danach wiederholt)'}};
     const text=texts[kind]?.[code];
     return text?this.t(text):(kind==='advice'?null:String(code));
   }
@@ -915,7 +930,7 @@ class ReliableNotifyPanel extends HTMLElement {
     box.replaceChildren(this.heading(this.t('Fehleranalyse'),'mdi:alert-circle-check-outline','red','h3'));
     const rows=data?.failures||[];
     if(!rows.length){box.append(this.element('p',this.t('Keine Fehler im gewählten Zeitraum.'),'muted'));return;}
-    box.append(this.element('p',this.t('Endgültig fehlgeschlagene, abgelaufene und gerade wiederholte Nachrichten, gruppiert nach Ursache und Ziel. Der Fehlertext ist bereinigt (Adressen, Token und IDs sind maskiert).'),'muted'));
+    box.append(this.element('p',this.t('Endgültig fehlgeschlagene, abgelaufene und wiederholte Nachrichten sowie einzelne Fehlversuche, gruppiert nach Ursache und Ziel. Der Fehlertext ist bereinigt (Adressen, Token und IDs sind maskiert).'),'muted'));
     const wrap=this.element('div',null,'rn-scroll');const table=this.element('table',null,'rn-failures');
     const head=this.element('tr');
     for(const label of [this.t('Ursache'),this.t('Status'),this.t('Ziel'),this.t('Transport'),this.t('Anzahl'),this.t('Zuletzt'),this.t('Letzter Fehler')])head.append(this.element('th',label));
@@ -1163,42 +1178,295 @@ class ReliableNotifyPanel extends HTMLElement {
     });
     wrapper.append(button,download,result);box.append(wrapper);
   }
+  // 3.11.0: every setting as a form field (switches, times, checkboxes, selects); no YAML or JSON input.
+  formField(text,control,{hint='',icon='mdi:form-textbox'}={}){
+    const row=this.element('div',null,'form-field');
+    this._fieldId=(this._fieldId||0)+1;if(!control.id)control.id='rn-form-'+this._fieldId;
+    const label=rnDecorate(this.element('label',text),icon,'slate');label.htmlFor=control.id;
+    row.append(label,control);if(hint)row.append(this.element('p',hint,'muted hint'));
+    return row;
+  }
+  numberInput(value,min,max){
+    const input=this.element('input');input.type='number';input.min=String(min);input.max=String(max);input.step='1';
+    input.value=value===undefined||value===null?'':String(value);input.inputMode='numeric';return input;
+  }
+  checkboxField(text,checked,hint=''){
+    const row=this.element('div',null,'form-check');
+    const label=this.element('label');const input=this.element('input');input.type='checkbox';input.checked=!!checked;
+    label.append(input,this.element('span',text));row.append(label);
+    if(hint)row.append(this.element('p',hint,'muted hint'));
+    return {row,input};
+  }
+  selectInput(options,value){
+    const select=this.element('select');
+    for(const [optionValue,text] of options){const option=this.element('option',text);option.value=optionValue;select.append(option);}
+    if(value!==undefined&&value!==null&&![...select.options].some(o=>o.value===String(value))){
+      const option=this.element('option',String(value));option.value=String(value);select.append(option);}
+    select.value=value===undefined||value===null?'':String(value);return select;
+  }
+  readNumber(input,text){
+    if(!input.checkValidity()||input.value.trim()==='')throw Error(text+': '+(input.validationMessage||this.t('Zahl erforderlich')));
+    return Number(input.value);
+  }
+  settingsSection(box,title,icon,intro=''){
+    const section=this.element('section',null,'panel settings-form');section.append(this.heading(title,icon,'slate'));
+    if(intro)section.append(this.element('p',intro,'muted'));box.append(section);return section;
+  }
+  saveRow(section,save){
+    const result=this.element('p');result.setAttribute('role','status');
+    const button=this.actionButton(this.t('Speichern'),'mdi:content-save-outline','primary');button.type='button';
+    button.addEventListener('click',()=>this.run(result,save));
+    const row=this.element('div',null,'form-actions');row.append(button);section.append(row,result);return {row,result};
+  }
+  // Small removable chips for lists (excluded actions, custom message types).
+  chipList(values,label){
+    const host=this.element('div',null,'chip-list');const items=[...values];
+    const draw=()=>{host.replaceChildren();
+      if(!items.length)host.append(this.element('span',this.t('Keine Einträge'),'muted'));
+      for(const value of items){
+        const chip=this.element('span',null,'chip');chip.append(this.element('span',label?label(value):value));
+        const remove=this.element('button','×','chip-remove');remove.type='button';
+        remove.title=this.t('Entfernen');remove.setAttribute('aria-label',this.t('Entfernen')+': '+value);
+        remove.addEventListener('click',()=>{items.splice(items.indexOf(value),1);draw();});chip.append(remove);host.append(chip);
+      }};
+    draw();return {node:host,items,add:value=>{if(!items.includes(value)){items.push(value);draw();}}};
+  }
   async settings(box){
     const intro=this.element('div',null,'panel');intro.append(this.sectionHeading('settings',this.t('Einstellungen')),
-      this.element('p',this.t('Alle Betriebsoptionen stehen gemeinsam im HA-Konfigurationsdialog. Neue Ziele und Empfänger unter „Ziele & Personen“ anlegen; Profile und Vorlagen in den gleichnamigen Bereichen bearbeiten.'),'muted'));
-    const open=rnDecorate(this.element('a',this.t('Alle Integrationsoptionen öffnen')),'mdi:open-in-new','slate');open.href='/config/integrations/integration/reliable_notify';intro.append(open);
+      this.element('p',this.t('Alle Betriebsoptionen lassen sich hier einstellen. Nach dem Speichern lädt Reliable Notify kurz neu; wartende Nachrichten bleiben erhalten. Neue Ziele und Empfänger unter „Ziele & Personen“ anlegen; Profile und Vorlagen in den gleichnamigen Bereichen bearbeiten.'),'muted'));
     const targets=this.actionButton(this.t('Neues Ziel anlegen'),'mdi:plus','primary');targets.addEventListener('click',()=>{this._section='routes';this._rendered=false;this.shadowRoot.replaceChildren();this.render();});intro.append(targets);box.append(intro);
     const status=this.element('p',this.t('Lade …'));box.append(status);
     try{
-      const [d,stats]=await Promise.all([this.call('dashboard'),this.call('statistics')]);
-      const specs=[
-        [this.t('Wiederholungen'),d.policies,'set_retry_policies','policies'],
-        [this.t('Archiv-Aufbewahrung (Tage)'),d.retention,'set_archive_retention','retention'],
-        [this.t('Ruhezeiten, Limits und Digest'),d.smart,'set_smart_settings',null],
-        [this.t('Direkte Benachrichtigungen protokollieren'),d.external_history||{enabled:false,retention_days:30,record_persistent:false,excluded:[]},'set_external_history','settings'],
-        [this.t('Testmodus und Transport-Logging'),{test_mode:stats.test_mode||'off',
-          test_recipients:stats.test_recipients||[],transport_logging:Object.fromEntries(
-            ['telegram','smtp','companion','notify','webhook','ntfy','gotify'].map(k=>[k,stats.transport_logging?.[k]||'warning']))},'settings_v2',null]
-      ];
-      for(const [title,initial,method,property] of specs){
-        const section=this.element('section',null,'panel');section.append(this.heading(title,({set_retry_policies:'mdi:reload',set_archive_retention:'mdi:archive-clock-outline',set_smart_settings:'mdi:weather-night',settings_v2:'mdi:flask-outline',set_external_history:'mdi:history'})[method]||'mdi:cog-outline','slate'));
-        if(method==='set_external_history')section.append(this.element('p',this.t('Protokolliert auch Benachrichtigungen, die nicht über Reliable Notify gehen (notify.*-Aufrufe aus Automationen, Skripten oder der Oberfläche), und zeigt sie unter Nachrichten im Verlauf. Gespeichert werden nur Titel, Text, Ziele, Absender und wenige Anzeigefelder, lokal in der Reliable-Notify-Datenbank. Eigene Zustellungen erscheinen nicht doppelt.'),'muted'));
-        const editor=this.fieldEditor(initial,{fixed:true});
-        const result=this.element('p'),button=this.actionButton(this.t('Speichern'),'mdi:content-save-outline','primary');
-        button.addEventListener('click',()=>this.run(result,()=>this.call(method,property?{[property]:editor.read()}:editor.read())));
-        section.append(editor.node,button,result);
-        if(method==='set_external_history'){
-          const clear=this.actionButton(this.t('Verlauf direkter Benachrichtigungen löschen'),'mdi:delete-sweep-outline','danger');
-          clear.addEventListener('click',()=>this.run(result,async()=>{
-            if(!confirm(this.t('Alle protokollierten direkten Benachrichtigungen unwiderruflich löschen?')))return;
-            const done=await this.call('clear_external_history');
-            this.status(result,this.t('{count} Einträge gelöscht.',{count:done.deleted}));
-          }));section.append(clear);
-        }
-        this.yamlView(section,editor.read);box.append(section);
-      }this.status(status,'');
+      const [d,stats,history]=await Promise.all([this.call('dashboard'),this.call('statistics'),
+        this.call('user_history_settings').catch(()=>null),this.loadRouteChoices()]);
+      this.generalSettings(box,stats.general||{});
+      this.retrySettings(box,d.policies||{});
+      this.smartSettings(box,d.smart||{});
+      this.retentionSettings(box,d.retention||{});
+      this.externalSettings(box,d.external_history||{enabled:false,retention_days:30,record_persistent:false,excluded:[]});
+      if(history&&Array.isArray(history.users))this.userHistorySettings(box,history);
+      this.testSettings(box,stats);
+      this.status(status,'');
     }catch(e){this.status(status,e.message,true);}
     this.resetErrorsSection(box);
+  }
+  notifyEntityOptions(current){
+    const ids=Object.keys(this._hass?.states||{}).filter(id=>id.startsWith('notify.')&&!this.isOwnEntity(id)).sort();
+    if(current&&!ids.includes(current))ids.push(current);
+    return [['',this.t('Kein Standardziel')],...ids.map(id=>[id,(this._hass.states[id]?.attributes?.friendly_name?this._hass.states[id].attributes.friendly_name+' — ':'')+id])];
+  }
+  generalSettings(box,g){
+    const section=this.settingsSection(box,this.t('Allgemein'),'mdi:tune-variant',
+      this.t('Grundeinstellungen für Zustellung, Vorfälle und den täglichen Fehlerbericht.'));
+    const grid=this.element('div',null,'form-grid');section.append(grid);
+    const target=this.selectInput(this.notifyEntityOptions(g.target_entity),g.target_entity||'');
+    const interval=this.numberInput(g.retry_interval??30,10,3600);
+    const deadDays=this.numberInput(g.dead_letter_days??30,1,365);
+    const mirror=this.selectInput([['none',this.t('Nicht spiegeln')],['persistent_notification',this.t('Als Glocken-Benachrichtigung')],['repairs',this.t('Als Reparaturmeldung')]],g.incident_mirror||'none');
+    const report=this.selectInput([['',this.t('Kein täglicher Bericht')],...(this._routeChoices||[]).map(([id,label])=>[id,label?label+' ('+id+')':id])],g.daily_report_recipient||'');
+    const time=this.element('input');time.type='time';time.value=g.daily_report_time||'08:00';time.required=true;
+    grid.append(
+      this.formField(this.t('Standardziel (für Nachrichten ohne Empfänger)'),target,{icon:'mdi:send-outline',hint:this.t('Optional. Reliable-Notify-Entitäten sind ausgeschlossen.')}),
+      this.formField(this.t('Prüfintervall der Warteschlange (Sekunden)'),interval,{icon:'mdi:timer-outline'}),
+      this.formField(this.t('Fehlgeschlagene Nachrichten aufbewahren (Tage)'),deadDays,{icon:'mdi:email-alert-outline'}),
+      this.formField(this.t('Vorfälle zusätzlich anzeigen'),mirror,{icon:'mdi:alert-decagram-outline'}),
+      this.formField(this.t('Täglicher Fehlerbericht an'),report,{icon:'mdi:file-chart-outline',hint:this.t('Nur wenn es Fehler gab.')}),
+      this.formField(this.t('Uhrzeit des Berichts'),time,{icon:'mdi:clock-outline'}));
+    const legacy=this.checkboxField(this.t('Klassische notify.reliable_*-Aktionen bereitstellen'),g.legacy_notify_services!==false);
+    const grouping=this.checkboxField(this.t('Companion-Benachrichtigungen nach Nachrichtentyp gruppieren'),g.companion_grouping!==false);
+    const adminOnly=this.checkboxField(this.t('Vorfälle nur durch Administratoren quittieren'),!!g.incident_admin_only);
+    section.append(legacy.row,grouping.row,adminOnly.row);
+    this.saveRow(section,()=>{
+      if(!time.value)throw Error(this.t('Uhrzeit des Berichts')+': '+this.t('Eingabe unvollständig.'));
+      return this.call('settings_v2',{general:{target_entity:target.value,retry_interval:this.readNumber(interval,this.t('Prüfintervall der Warteschlange (Sekunden)')),
+        dead_letter_days:this.readNumber(deadDays,this.t('Fehlgeschlagene Nachrichten aufbewahren (Tage)')),legacy_notify_services:legacy.input.checked,
+        companion_grouping:grouping.input.checked,incident_admin_only:adminOnly.input.checked,incident_mirror:mirror.value,
+        daily_report_recipient:report.value,daily_report_time:time.value.slice(0,5)}});
+    });
+  }
+  retrySettings(box,policies){
+    const section=this.settingsSection(box,this.t('Wiederholungen'),'mdi:reload',
+      this.t('Schlägt eine Zustellung fehl, versucht Reliable Notify es erneut. Der Abstand verdoppelt sich mit jedem Versuch, bis zum Höchstabstand.'));
+    const grid=this.element('div',null,'form-grid priorities');section.append(grid);
+    const fields={};
+    const spec=[['max_attempts',0,10000,'mdi:reload'],['base_seconds',1,3600,'mdi:timer-outline'],['max_delay',1,86400,'mdi:timer-sand'],['max_hours',0,720,'mdi:timer-off-outline']];
+    const defaults={info:{max_attempts:0,base_seconds:30,max_delay:1800,max_hours:6},warning:{max_attempts:0,base_seconds:30,max_delay:3600,max_hours:24},critical:{max_attempts:0,base_seconds:15,max_delay:3600,max_hours:0}};
+    for(const priority of ['info','warning','critical']){
+      const values={...defaults[priority],...(policies[priority]||{})};
+      const card=this.element('fieldset',null,'priority-card');card.dataset.priority=priority;
+      const legend=this.element('legend');legend.append(rnDecorate(this.element('span',rnValueLabel(this._hass,'priority',priority),'rn-priority'),
+        priority==='critical'?'mdi:alert-octagon-outline':priority==='warning'?'mdi:alert-outline':'mdi:information-outline',priority==='critical'?'red':priority==='warning'?'amber':'blue'));
+      card.append(legend);fields[priority]={};
+      for(const [key,min,max,icon] of spec){
+        const input=this.numberInput(values[key],min,max);fields[priority][key]=input;
+        card.append(this.formField(this.fieldLabel(key),input,{icon}));
+      }
+      grid.append(card);
+    }
+    this.saveRow(section,()=>{
+      const result={};
+      for(const [priority,inputs] of Object.entries(fields)){result[priority]={};
+        for(const [key,input] of Object.entries(inputs))result[priority][key]=this.readNumber(input,rnValueLabel(this._hass,'priority',priority)+' – '+this.fieldLabel(key));}
+      return this.call('set_retry_policies',{policies:result});
+    });
+  }
+  smartSettings(box,smart){
+    const quiet={enabled:false,start:'22:00',end:'07:00',allow_priorities:['critical'],...(smart.quiet_hours||{})};
+    const section=this.settingsSection(box,this.t('Ruhezeiten, Limits und Digest'),'mdi:weather-night',
+      this.t('Während der Ruhezeit warten Nachrichten bis zum Ende; erlaubte Prioritäten gehen sofort raus. Ziele und Personen können eigene Ruhezeiten haben.'));
+    const enabled=this.checkboxField(this.t('Ruhezeiten aktiv'),quiet.enabled===true);section.append(enabled.row);
+    const grid=this.element('div',null,'form-grid');section.append(grid);
+    const start=this.element('input');start.type='time';start.value=quiet.start;start.required=true;
+    const end=this.element('input');end.type='time';end.value=quiet.end;end.required=true;
+    grid.append(this.formField(this.t('Beginn'),start,{icon:'mdi:weather-night'}),this.formField(this.t('Ende'),end,{icon:'mdi:weather-sunny'}));
+    const allowed=this.element('fieldset',null,'check-group');allowed.append(this.element('legend',this.t('Während der Ruhezeit trotzdem senden')));
+    const priorities={};
+    for(const priority of ['info','warning','critical']){
+      const item=this.checkboxField(rnValueLabel(this._hass,'priority',priority),(quiet.allow_priorities||[]).includes(priority));
+      priorities[priority]=item.input;allowed.append(item.row);
+    }
+    section.append(allowed);
+    const limits=this.element('div',null,'form-grid');section.append(limits);
+    const rate=this.numberInput(smart.rate_limit_per_minute??10,1,1000),digest=this.numberInput(smart.digest_window_seconds??300,10,3600);
+    limits.append(this.formField(this.fieldLabel('rate_limit_per_minute'),rate,{icon:'mdi:speedometer',hint:this.t('Schützt vor Nachrichtenfluten an ein einzelnes Ziel.')}),
+      this.formField(this.fieldLabel('digest_window_seconds'),digest,{icon:'mdi:email-multiple-outline',hint:this.t('Nachrichten mit strategy: digest werden so lange gesammelt und dann gemeinsam gesendet.')}));
+    const sync=()=>{start.disabled=end.disabled=!enabled.input.checked;for(const input of Object.values(priorities))input.disabled=!enabled.input.checked;};
+    enabled.input.addEventListener('change',sync);sync();
+    this.saveRow(section,()=>{
+      if(!start.value||!end.value)throw Error(this.t('Beginn und Ende angeben.'));
+      if(start.value.slice(0,5)===end.value.slice(0,5))throw Error(this.t('Beginn und Ende müssen sich unterscheiden.'));
+      return this.call('set_smart_settings',{quiet_hours:{enabled:enabled.input.checked,start:start.value.slice(0,5),end:end.value.slice(0,5),
+        allow_priorities:Object.entries(priorities).filter(([,input])=>input.checked).map(([priority])=>priority)},
+        rate_limit_per_minute:this.readNumber(rate,this.fieldLabel('rate_limit_per_minute')),
+        digest_window_seconds:this.readNumber(digest,this.fieldLabel('digest_window_seconds'))});
+    });
+  }
+  retentionSettings(box,retention){
+    const section=this.settingsSection(box,this.t('Archiv-Aufbewahrung (Tage)'),'mdi:archive-clock-outline',
+      this.t('Wie lange gesendete Nachrichten im Archiv und unter „Meine Benachrichtigungen“ bleiben. 0 = nach dem Versand löschen. Eigene Nachrichtentypen (message_type) können eigene Fristen haben.'));
+    const grid=this.element('div',null,'form-grid');section.append(grid);
+    const rows=new Map();
+    const addRow=(type,days,fixed)=>{
+      const input=this.numberInput(days,0,365);
+      const field=this.formField(fixed?rnValueLabel(this._hass,'priority',type):this.t('Typ {type}',{type}),input,{icon:fixed?'mdi:flag-outline':'mdi:tag-outline'});
+      if(!fixed){const remove=this.actionButton(this.t('Entfernen'),'mdi:minus-circle-outline','danger');remove.type='button';
+        remove.addEventListener('click',()=>{rows.delete(type);field.remove();});field.append(remove);}
+      rows.set(type,input);grid.append(field);
+    };
+    for(const priority of ['info','warning','critical'])addRow(priority,retention[priority]??({info:1,warning:7,critical:30})[priority],true);
+    for(const [type,days] of Object.entries(retention))if(!['info','warning','critical'].includes(type))addRow(type,days,false);
+    const add=this.element('div',null,'add-field');
+    const type=this.element('input');type.placeholder=this.t('Nachrichtentyp, z. B. waschmaschine');type.setAttribute('aria-label',this.t('Nachrichtentyp'));
+    const error=this.element('p',null,'error');
+    const addButton=this.actionButton(this.t('Typ hinzufügen'),'mdi:plus-circle-outline');addButton.type='button';
+    addButton.addEventListener('click',()=>{
+      const name=type.value.trim().toLowerCase();
+      if(!/^[a-z][a-z0-9_]{0,63}$/.test(name)){error.textContent=this.t('Typ: Kleinbuchstaben, Ziffern und _ (beginnt mit einem Buchstaben).');return;}
+      if(rows.has(name)){error.textContent=this.t('Feld existiert bereits');return;}
+      error.textContent='';addRow(name,7,false);type.value='';
+    });
+    add.append(type,addButton);section.append(add,error);
+    this.saveRow(section,()=>this.call('set_archive_retention',{retention:Object.fromEntries([...rows].map(([name,input])=>[name,this.readNumber(input,name)]))}));
+  }
+  externalSettings(box,external){
+    const section=this.settingsSection(box,this.t('Direkte Benachrichtigungen protokollieren'),'mdi:history',
+      this.t('Protokolliert auch Benachrichtigungen, die nicht über Reliable Notify gehen (notify.*-Aufrufe aus Automationen, Skripten oder der Oberfläche), und zeigt sie unter Nachrichten im Verlauf. Gespeichert werden nur Titel, Text, Ziele, Absender und wenige Anzeigefelder, lokal in der Reliable-Notify-Datenbank. Eigene Zustellungen erscheinen nicht doppelt.'));
+    const enabled=this.checkboxField(this.fieldLabel('enabled'),external.enabled===true);
+    const persistent=this.checkboxField(this.fieldLabel('record_persistent'),external.record_persistent===true);
+    const days=this.numberInput(external.retention_days??30,1,365);
+    section.append(enabled.row,this.formField(this.fieldLabel('retention_days'),days,{icon:'mdi:calendar-clock-outline'}),persistent.row);
+    const excluded=this.chipList(external.excluded||[]);
+    const list=this.element('datalist');this._fieldId=(this._fieldId||0)+1;list.id='rn-notify-'+this._fieldId;
+    for(const service of Object.keys(this._hass?.services?.notify||{}).filter(s=>!s.startsWith('reliable_')).sort()){const option=this.element('option');option.value='notify.'+service;list.append(option);}
+    for(const id of Object.keys(this._hass?.states||{}).filter(id=>id.startsWith('notify.')&&!this.isOwnEntity(id)).sort()){const option=this.element('option');option.value=id;list.append(option);}
+    const input=this.element('input');input.setAttribute('list',list.id);input.placeholder='notify.mobile_app_…';input.setAttribute('aria-label',this.fieldLabel('excluded'));
+    const error=this.element('p',null,'error');
+    const add=this.actionButton(this.t('Hinzufügen'),'mdi:plus-circle-outline');add.type='button';
+    add.addEventListener('click',()=>{const value=input.value.trim().toLowerCase();
+      if(!/^[a-z0-9_]+\.[a-z0-9_]+$/.test(value)){error.textContent=this.t('Bitte eine Aktion oder Entität wie notify.mobile_app_handy angeben.');return;}
+      error.textContent='';excluded.add(value);input.value='';});
+    const exclusion=this.element('div',null,'form-field');
+    exclusion.append(rnDecorate(this.element('label',this.fieldLabel('excluded')),'mdi:eye-off-outline','slate'),excluded.node);
+    const row=this.element('div',null,'add-field');row.append(input,list,add);exclusion.append(row,error);section.append(exclusion);
+    const {row:actions,result}=this.saveRow(section,()=>this.call('set_external_history',{settings:{enabled:enabled.input.checked,
+      retention_days:this.readNumber(days,this.fieldLabel('retention_days')),record_persistent:persistent.input.checked,excluded:[...excluded.items]}}));
+    const clear=this.actionButton(this.t('Verlauf direkter Benachrichtigungen löschen'),'mdi:delete-sweep-outline','danger');clear.type='button';
+    clear.addEventListener('click',()=>this.run(result,async()=>{
+      if(!confirm(this.t('Alle protokollierten direkten Benachrichtigungen unwiderruflich löschen?')))return;
+      const done=await this.call('clear_external_history');
+      this.status(result,this.t('{count} Einträge gelöscht.',{count:done.deleted}));
+    }));actions.append(clear);
+  }
+  userHistorySettings(box,settings){
+    const path=settings.history_path||'/reliable-notify-history';
+    const section=this.settingsSection(box,this.t('Meine Benachrichtigungen'),'mdi:bell-ring-outline',
+      this.t('Jeder Benutzer sieht auf der Seite „Meine Benachrichtigungen“ die Nachrichten seiner eigenen Geräte. Companion-Apps werden über die Anmeldung in der App automatisch zugeordnet; weitere Ziele (z. B. einen eigenen Telegram-Chat) hier ergänzen.'));
+    const current=settings.archive_url||'';
+    const mode=this.selectInput([['none',this.t('Nichts (App öffnet die Startseite)')],['history',this.t('Seite „Meine Benachrichtigungen“')],['custom',this.t('Eigene Adresse')]],
+      !current?'none':current===path?'history':'custom');
+    const custom=this.element('input');custom.placeholder='/lovelace/benachrichtigungen';custom.value=current&&current!==path?current:'';
+    const customField=this.formField(this.t('Eigene Adresse (Pfad in HA oder https://…)'),custom,{icon:'mdi:link-variant'});
+    section.append(this.formField(this.t('Tippen auf eine App-Benachrichtigung öffnet'),mode,{icon:'mdi:gesture-tap',
+      hint:this.t('Gilt für Benachrichtigungen, die Reliable Notify an die Companion-App sendet und die kein eigenes Ziel (clickAction/url) haben. Die angetippte Nachricht wird hervorgehoben.')}),customField);
+    const syncMode=()=>{customField.hidden=mode.value!=='custom';};mode.addEventListener('change',syncMode);syncMode();
+    const sidebar=this.checkboxField(this.t('„Meine Benachrichtigungen“ in der Seitenleiste anzeigen'),settings.sidebar===true,
+      this.t('Ohne Eintrag bleibt die Seite über das Antippen und die Adresse erreichbar.'));
+    section.append(sidebar.row);
+    const open=rnDecorate(this.element('a',this.t('Seite öffnen')),'mdi:open-in-new','slate');open.href=path;section.append(open);
+    const recipients=settings.recipients||[];
+    const assignments={};
+    const users=this.element('div',null,'user-list');section.append(this.heading(this.t('Zuordnung je Benutzer'),'mdi:account-multiple-outline','slate','h3'),users);
+    for(const user of settings.users||[]){
+      const card=this.element('fieldset',null,'user-card');card.append(this.element('legend',user.name));
+      card.append(this.element('p',(user.automatic||[]).length?this.t('Automatisch: {items}',{items:user.automatic.map(n=>this._routeLabels?.[n]||n).join(', ')}):this.t('Keine Companion-App mit diesem Benutzer angemeldet.'),'muted'));
+      const checks={};
+      const extra=new Set(user.extra||[]);
+      const choices=recipients.filter(r=>!(user.automatic||[]).includes(r.name));
+      for(const recipient of choices){
+        const item=this.checkboxField(recipient.label?recipient.label+' ('+recipient.name+')':recipient.name,extra.has(recipient.name));
+        checks[recipient.name]=item.input;card.append(item.row);extra.delete(recipient.name);
+      }
+      // Assignments that are no longer targets (e.g. entity IDs) are kept as they are.
+      assignments[user.id]={checks,kept:[...extra]};
+      if(!choices.length)card.append(this.element('p',this.t('Keine weiteren Ziele vorhanden.'),'muted'));
+      users.append(card);
+    }
+    this.saveRow(section,()=>{
+      const url=mode.value==='none'?'':mode.value==='history'?path:custom.value.trim();
+      if(mode.value==='custom'&&!/^(\/(?!\/)|https?:\/\/)\S+$/i.test(url))throw Error(this.t('Adresse muss mit / oder https:// beginnen.'));
+      const mapping={};
+      for(const [id,{checks,kept}] of Object.entries(assignments)){
+        const chosen=[...kept,...Object.entries(checks).filter(([,input])=>input.checked).map(([name])=>name)];
+        if(chosen.length)mapping[id]=chosen;
+      }
+      return this.call('set_user_history',{archive_url:url,settings:{sidebar:sidebar.input.checked,users:mapping}});
+    });
+  }
+  testSettings(box,stats){
+    const section=this.settingsSection(box,this.t('Testmodus und Transport-Logging'),'mdi:flask-outline',
+      this.t('Im Testmodus werden Nachrichten nur zurückgestellt und nicht gesendet. Das Loglevel bestimmt, was Reliable Notify je Transport ins HA-Protokoll schreibt.'));
+    const mode=this.selectInput(['off','stage'].map(v=>[v,rnValueLabel(this._hass,'test_mode',v)]),stats.test_mode||'off');
+    section.append(this.formField(this.fieldLabel('test_mode'),mode,{icon:'mdi:flask-outline'}));
+    const chosen=new Set(stats.test_recipients||[]);
+    const group=this.element('fieldset',null,'check-group');group.append(this.element('legend',this.fieldLabel('test_recipients')));
+    const checks={};
+    for(const [id,label] of this._routeChoices||[]){
+      const item=this.checkboxField(label?label+' ('+id+')':id,chosen.has(id));checks[id]=item.input;group.append(item.row);chosen.delete(id);
+    }
+    const kept=[...chosen];
+    for(const id of kept)group.append(this.element('p',this.t('Weiterhin enthalten: {name}',{name:id}),'muted'));
+    if(!Object.keys(checks).length&&!kept.length)group.append(this.element('p',this.t('Noch keine Ziele angelegt.'),'muted'));
+    const toggle=()=>{group.hidden=mode.value!=='stage';};mode.addEventListener('change',toggle);toggle();
+    section.append(group);
+    const levels=this.element('div',null,'form-grid');section.append(this.heading(this.fieldLabel('transport_logging'),'mdi:math-log','slate','h3'),levels);
+    const selects={};
+    for(const transport of ['telegram','smtp','companion','notify','webhook','ntfy','gotify']){
+      const select=this.selectInput(['off','error','warning','info','debug'].map(v=>[v,rnValueLabel(this._hass,'level',v)]),stats.transport_logging?.[transport]||'warning');
+      selects[transport]=select;levels.append(this.formField(this.fieldLabel(transport),select,{icon:'mdi:math-log'}));
+    }
+    this.saveRow(section,()=>this.call('settings_v2',{test_mode:mode.value,
+      test_recipients:[...kept,...Object.entries(checks).filter(([,input])=>input.checked).map(([id])=>id)],
+      transport_logging:Object.fromEntries(Object.entries(selects).map(([k,s])=>[k,s.value]))}));
   }
   // Fresh start after fixing a cause (3.8.2): dead letters, failure analysis and counters.
   resetErrorsSection(box){

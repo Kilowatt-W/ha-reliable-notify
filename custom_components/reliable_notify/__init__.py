@@ -44,10 +44,11 @@ from .callbacks import make_token, read_token, telegram_keyboard, repair_keyboar
 from .logging_utils import validate_transport_logging, transport_for
 from .native_transport import NATIVE_ACTIONS, native_public_payload, async_deliver_native
 from .external_history import DEFAULT_EXTERNAL, MAX_EXTERNAL_ROWS, OWN_DELIVERY, ExternalRecorder, validate_external
+from .user_history import DEFAULT_USER_HISTORY, HISTORY_PATH, validate_user_history, user_destinations
 
 LANES = ("telegram", "smtp", "notify", "notify")
 PLATFORMS = ["sensor", "binary_sensor", "button", "notify"]
-ALARM_CARD_URL = "/reliable_notify/reliable-notify-alarm-card.js?v=3.10.0"
+ALARM_CARD_URL = "/reliable_notify/reliable-notify-alarm-card.js?v=3.11.0"
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -158,6 +159,23 @@ class ReliableNotifyManager:
             return validate_external(self.settings.get('external_history', DEFAULT_EXTERNAL))
         except ValueError:
             return dict(DEFAULT_EXTERNAL)
+
+    @property
+    def user_history(self):
+        try:
+            return validate_user_history(self.settings.get('user_history', DEFAULT_USER_HISTORY))
+        except ValueError:
+            return validate_user_history(None)
+
+    def user_destinations(self, user_id, assigned=True):
+        """(actions, targets) of a HA user: their Companion apps, people and assigned targets."""
+        apps = [(entry.data.get("user_id"), entry.data.get("device_name"))
+                for entry in self.hass.config_entries.async_entries("mobile_app")]
+        people = {}
+        for state in self.hass.states.async_all("person"):
+            if state.attributes.get("user_id"):
+                people[state.entity_id] = state.attributes["user_id"]
+        return user_destinations(user_id, self.routes, self.user_history if assigned else {}, apps, people)
 
     @property
     def policies(self):
@@ -814,12 +832,14 @@ class ReliableNotifyManager:
         if not recipient:
             return False
         stats = await self.store.statistics(1)
-        if not stats["failures"]:
+        # Attempts that were retried successfully are not worth a report (3.11.0).
+        failures = [entry for entry in stats["failures"] if entry.get("status") != "retry"]
+        if not failures:
             return False
         await self.enqueue({
             "recipients": [recipient], "priority": "info",
             "title": ha_text(self.hass, "report_title"),
-            "message": failure_report(self.hass.config.language, stats["failures"],
+            "message": failure_report(self.hass.config.language, failures,
                                       self.routes.get("labels", {})),
             "message_type": "reliable_notify_report", "archive_days": 7,
         })
@@ -1026,8 +1046,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             hass, webcomponent_name="reliable-notify-panel",
             frontend_url_path="reliable-notify",
             sidebar_title="Reliable Notify", sidebar_icon="mdi:bell-check",
-            module_url="/reliable_notify/reliable-notify-panel.js?v=3.10.0",
+            module_url="/reliable_notify/reliable-notify-panel.js?v=3.11.0",
             require_admin=True)
+        # "My notifications" for every user (3.11.0): possible tap target of Companion notifications.
+        # Without a sidebar title the page is reachable by its address only.
+        german = str(hass.config.language or "").lower().startswith("de")
+        sidebar = manager.user_history["sidebar"]
+        await panel_custom.async_register_panel(
+            hass, webcomponent_name="reliable-notify-history-panel",
+            frontend_url_path=HISTORY_PATH.strip("/"),
+            sidebar_title=("Meine Benachrichtigungen" if german else "My notifications") if sidebar else None,
+            sidebar_icon="mdi:bell-ring-outline" if sidebar else None,
+            module_url="/reliable_notify/reliable-notify-card.js?v=3.11.0",
+            require_admin=False)
         hass.data["reliable_notify_panel_registered"] = True
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = manager
 
@@ -1229,6 +1260,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry):
     # WebSocket endpoints are HA-lifetime registrations; panel can be re-added on reload.
     if not hass.data.get(DOMAIN):
         frontend.async_remove_panel(hass,"reliable-notify",warn_if_unknown=False)
+        frontend.async_remove_panel(hass,HISTORY_PATH.strip("/"),warn_if_unknown=False)
         if hass.data.pop('reliable_notify_alarm_card_loaded', None):
             frontend.remove_extra_js_url(hass, ALARM_CARD_URL)
         try:
