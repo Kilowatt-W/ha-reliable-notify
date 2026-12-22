@@ -7,6 +7,7 @@ const source=readFileSync('custom_components/reliable_notify/reliable-notify-pan
 function setup(responses={}){
   const dom=new JSDOM('<body></body>',{runScripts:'outside-only',url:'https://ha.test/'});
   dom.window.structuredClone=structuredClone;
+  dom.window.requestAnimationFrame=callback=>callback();  // jsdom has none without a visual viewport
   dom.window.confirm=()=>true;
   dom.window.eval(readFileSync('custom_components/reliable_notify/reliable-notify-card.js','utf8').replace(/^export /gm,'')+'\n'+source);
   const panel=dom.window.document.createElement('reliable-notify-panel');
