@@ -27,7 +27,7 @@ from .notify_compat import async_register_compat, async_unregister_compat
 from .templates import validate_templates, validate_parameters
 from .profiles import DEFAULT as DEFAULT_PROFILES, validate_profiles, resolve_profile
 from .api import ReliableNotifyAPIView
-from .store import QueueStore
+from .store import AUTO_ACKNOWLEDGE, QueueStore
 from .transport import create_payload
 from .media import snapshot_file, cleanup_media, snapshot_attachments, free_disk_bytes
 from .retry import (classify_error, validate_policies, DEFAULT_POLICIES, migrate_policies,
@@ -48,7 +48,7 @@ from .user_history import DEFAULT_USER_HISTORY, HISTORY_PATH, validate_user_hist
 
 LANES = ("telegram", "smtp", "notify", "notify")
 PLATFORMS = ["sensor", "binary_sensor", "button", "notify"]
-ALARM_CARD_URL = "/reliable_notify/reliable-notify-alarm-card.js?v=3.11.2"
+ALARM_CARD_URL = "/reliable_notify/reliable-notify-alarm-card.js?v=3.12.0"
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -369,6 +369,8 @@ class ReliableNotifyManager:
         record = await self.store.act_on_incident(key, action, by, **options)
         if record:
             self._fire_incident(record, INCIDENT_EVENTS[action], by)
+            if record.get("auto_acknowledged"):  # incident.auto_acknowledge: closed by resolving
+                self._fire_incident(record, INCIDENT_EVENTS["ack"], AUTO_ACKNOWLEDGE)
             if action in ("escalate", "reopen", "reactivate"):
                 self.wakeup.set()
             await self.watch_incidents()
@@ -578,7 +580,8 @@ class ReliableNotifyManager:
                 ack_plan["incident"] = incident
                 ack_plan["message_type"] = data.get("message_type")
                 if incident and incident["auto_close_after"] and data.get("priority") == "critical":
-                    raise ValueError("critical incidents are closed only by acknowledgement (no auto_close_after)")
+                    raise ValueError("critical incidents are closed only by acknowledgement (no auto_close_after; "
+                                     "auto_acknowledge: true acknowledges when the cause is gone)")
             if ack_plan:
                 for step in ack_plan['steps']:
                     resolve(self.routes, step['recipients'])
@@ -1046,7 +1049,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             hass, webcomponent_name="reliable-notify-panel",
             frontend_url_path="reliable-notify",
             sidebar_title="Reliable Notify", sidebar_icon="mdi:bell-check",
-            module_url="/reliable_notify/reliable-notify-panel.js?v=3.11.2",
+            module_url="/reliable_notify/reliable-notify-panel.js?v=3.12.0",
             require_admin=True)
         # "My notifications" for every user (3.11.0): possible tap target of Companion notifications.
         # Without a sidebar title the page is reachable by its address only.
@@ -1057,7 +1060,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
             frontend_url_path=HISTORY_PATH.strip("/"),
             sidebar_title=("Meine Benachrichtigungen" if german else "My notifications") if sidebar else None,
             sidebar_icon="mdi:bell-ring-outline" if sidebar else None,
-            module_url="/reliable_notify/reliable-notify-card.js?v=3.11.2",
+            module_url="/reliable_notify/reliable-notify-card.js?v=3.12.0",
             require_admin=False)
         hass.data["reliable_notify_panel_registered"] = True
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = manager

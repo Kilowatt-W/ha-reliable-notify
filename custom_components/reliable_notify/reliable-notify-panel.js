@@ -1,5 +1,5 @@
-/* Reliable Notify Admin Panel 3.11.2 — no external CDN/dependencies. */
-import { rnTranslate, rnLanguage, rnIcon, rnDecorate, rnValueLabel, rnSlug, rnRouteLabel, RN_UI_STYLES, RN_SECTIONS } from './reliable-notify-card.js?v=3.11.2';
+/* Reliable Notify Admin Panel 3.12.0 — no external CDN/dependencies. */
+import { rnTranslate, rnLanguage, rnIcon, rnDecorate, rnValueLabel, rnSlug, rnRouteLabel, RN_UI_STYLES, RN_SECTIONS } from './reliable-notify-card.js?v=3.12.0';
 
 /* In-panel help per section (German/English). Technical names in examples stay untranslated. */
 const RN_DOCS='https://github.com/Kilowatt-W/ha-reliable-notify/blob/main/docs/';
@@ -840,7 +840,7 @@ class ReliableNotifyPanel extends HTMLElement {
           if(!history.open||history.dataset.loaded)return;history.dataset.loaded='1';
           try{const data=await this.call('incident_history',{key:item.ack_key});const entries=this.element('ul');
             for(const event of data.events||[])entries.append(this.element('li',new Date(event.occurred_at*1000).toLocaleString(rnLanguage(this._hass))+' · '+
-              rnValueLabel(this._hass,'incident_action',event.action)+(event.by?' · '+event.by:'')));
+              rnValueLabel(this._hass,'incident_action',event.action)+(event.by?' · '+rnValueLabel(this._hass,'incident_by',event.by):'')));
             history.append(entries);}
           catch(e){history.append(this.element('p',this.errorText(e),'error'));}
         });

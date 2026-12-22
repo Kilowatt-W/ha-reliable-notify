@@ -29,6 +29,8 @@ INCIDENT_ACTIONS = ("ack", "snooze", "escalate", "resolve", "reopen", "reactivat
 # Store action -> action name in history and in the reliable_notify_incident event.
 INCIDENT_EVENTS = {"ack": "acknowledged", "snooze": "snoozed", "escalate": "escalated", "resolve": "resolved",
                    "reopen": "reopened", "reactivate": "reactivated", "close": "closed"}
+# "By" of the acknowledgement made by incident.auto_acknowledge when the cause is gone.
+AUTO_ACKNOWLEDGE = "auto_acknowledge"
 # Open, unacknowledged, not snoozed, and (if resolved) still configured to remind.
 ESCALATING = ("acknowledged_at IS NULL AND closed_at IS NULL AND (snoozed_until IS NULL OR snoozed_until<=?) "
               "AND (resolved_at IS NULL OR escalate_while_resolved=1)")
@@ -63,6 +65,7 @@ def incident_record(row, now=None):
         "problem_states": json.loads(row["problem_states_json"]) if row["problem_states_json"] else None,
         "resolve_after": row["resolve_after"], "auto_close_after": row["auto_close_after"],
         "clear_since": row["clear_since"], "mirror": row["mirror"],
+        "auto_acknowledge": bool(row["auto_acknowledge"]),
     }
 
 
@@ -125,7 +128,9 @@ class QueueStore:
                                      ("source_entity", "TEXT"), ("problem_states_json", "TEXT"),
                                      ("resolve_after", "INTEGER NOT NULL DEFAULT 0"),
                                      ("auto_close_after", "INTEGER NOT NULL DEFAULT 0"), ("clear_since", "REAL"),
-                                     ("mirror", "TEXT")):
+                                     ("mirror", "TEXT"),
+                                     # 3.12.0: resolving also acknowledges
+                                     ("auto_acknowledge", "INTEGER NOT NULL DEFAULT 0")):
                 if name not in cols_ack:
                     con.execute(f"ALTER TABLE acknowledgements ADD COLUMN {name} {definition}")
                     if name == "opened_at":
@@ -347,8 +352,8 @@ class QueueStore:
                     next_step,acknowledged_at,acknowledged_by,action_id,opened_at,
                     snoozed_until,resolved_at,resolved_by,closed_at,incident,display_text,
                     area,message_type,escalate_while_resolved,source_entity,problem_states_json,
-                    resolve_after,auto_close_after,clear_since,mirror)
-                    VALUES(?,?,?,?,?,?,?,0,NULL,NULL,?,?,NULL,NULL,NULL,NULL,?,?,?,?,?,?,?,?,?,NULL,?)
+                    resolve_after,auto_close_after,clear_since,mirror,auto_acknowledge)
+                    VALUES(?,?,?,?,?,?,?,0,NULL,NULL,?,?,NULL,NULL,NULL,NULL,?,?,?,?,?,?,?,?,?,NULL,?,?)
                     ON CONFLICT(ack_key) DO UPDATE SET
                     message_id=excluded.message_id,title=excluded.title,
                     message=excluded.message,priority=excluded.priority,
@@ -365,7 +370,8 @@ class QueueStore:
                     escalate_while_resolved=excluded.escalate_while_resolved,
                     source_entity=excluded.source_entity,problem_states_json=excluded.problem_states_json,
                     resolve_after=excluded.resolve_after,auto_close_after=excluded.auto_close_after,
-                    clear_since=NULL,mirror=excluded.mirror""",
+                    clear_since=NULL,mirror=excluded.mirror,
+                    auto_acknowledge=excluded.auto_acknowledge""",
                     (ack["key"],ids[0],items[0].get("title"),items[0]["message"],
                      items[0]["priority"],now,json.dumps(ack["steps"]),
                      hashlib.sha256(ack["key"].encode("utf8")).hexdigest()[:16],now,
@@ -375,7 +381,7 @@ class QueueStore:
                      incident.get("source_entity"),
                      json.dumps(incident["problem_states"]) if incident.get("problem_states") else None,
                      int(incident.get("resolve_after") or 0),int(incident.get("auto_close_after") or 0),
-                     incident.get("mirror")))
+                     incident.get("mirror"),1 if incident.get("auto_acknowledge") is True else 0))
                 con.execute("""INSERT INTO incident_events(ack_key,action,by,state,occurred_at)
                     VALUES(?,'created','enqueue','active',?)""",(ack["key"],now))
             return ids
@@ -804,6 +810,7 @@ class QueueStore:
         ack (acknowledge), snooze (minutes), escalate (next stage now), resolve
         (cause gone) and reopen. Plain acknowledgements (no ``incident`` data)
         end with the acknowledgement; incidents end when acknowledged *and* resolved.
+        With ``auto_acknowledge`` (3.12.0) resolve acknowledges and closes in one step.
         """
         if action not in INCIDENT_ACTIONS:
             raise ValueError("unsupported incident action")
@@ -811,6 +818,17 @@ class QueueStore:
             raise ValueError("snooze minutes must be 1..1440")
         now=time.time()
         who=str(by or "unknown")[:100]
+        def acknowledge(con,person,close):
+            con.execute("""UPDATE acknowledgements SET acknowledged_at=?,acknowledged_by=?,
+                closed_at=?,snoozed_until=NULL WHERE ack_key=?""",(now,person,close,key))
+            # Cancel unsent escalation stages only; never touch an in-flight lease.
+            esc_key="rn_esc_"+hashlib.sha256(key.encode("utf8")).hexdigest()[:16]
+            ids=[r[0] for r in con.execute("""SELECT id FROM messages
+                WHERE dedup_key=? AND (lease_until IS NULL OR lease_until<=?)""",
+                (esc_key,now))]
+            con.executemany("DELETE FROM messages WHERE id=?",[(ident,) for ident in ids])
+            con.executemany("UPDATE message_archive SET status='cancelled',updated_at=? WHERE id=?",
+                            [(now,ident) for ident in ids])
         def op(con):
             con.row_factory=sqlite3.Row
             row=con.execute("SELECT * FROM acknowledgements WHERE ack_key=?",(key,)).fetchone()
@@ -848,17 +866,7 @@ class QueueStore:
             elif acked:
                 return None  # ack/snooze/escalate need an unacknowledged incident
             elif action=="ack":
-                close=now if (resolved or not row["incident"]) else None
-                con.execute("""UPDATE acknowledgements SET acknowledged_at=?,acknowledged_by=?,
-                    closed_at=?,snoozed_until=NULL WHERE ack_key=?""",(now,who,close,key))
-                # Cancel unsent escalation stages only; never touch an in-flight lease.
-                esc_key="rn_esc_"+hashlib.sha256(key.encode("utf8")).hexdigest()[:16]
-                ids=[r[0] for r in con.execute("""SELECT id FROM messages
-                    WHERE dedup_key=? AND (lease_until IS NULL OR lease_until<=?)""",
-                    (esc_key,now))]
-                con.executemany("DELETE FROM messages WHERE id=?",[(ident,) for ident in ids])
-                con.executemany("UPDATE message_archive SET status='cancelled',updated_at=? WHERE id=?",
-                                [(now,ident) for ident in ids])
+                acknowledge(con,who,now if (resolved or not row["incident"]) else None)
             elif action=="snooze":
                 # Only reminders pause; the opening time ("since") is not touched.
                 con.execute("UPDATE acknowledgements SET snoozed_until=? WHERE ack_key=?",
@@ -872,8 +880,16 @@ class QueueStore:
                             (now-required-1,key))
             updated=con.execute("SELECT * FROM acknowledgements WHERE ack_key=?",(key,)).fetchone()
             record=incident_record(updated,now)
-            con.execute("""INSERT INTO incident_events(ack_key,action,by,state,occurred_at)
-                VALUES(?,?,?,?,?)""",(key,INCIDENT_EVENTS[action],who,record["state"],now))
+            event=lambda name,person,state: con.execute("""INSERT INTO incident_events(
+                ack_key,action,by,state,occurred_at) VALUES(?,?,?,?,?)""",(key,name,person,state,now))
+            event(INCIDENT_EVENTS[action],who,record["state"])
+            if action=="resolve" and not acked and row["auto_acknowledge"]:
+                # Same transaction: the incident is never visible as "resolved, not acknowledged".
+                acknowledge(con,AUTO_ACKNOWLEDGE,now)
+                record=incident_record(con.execute(
+                    "SELECT * FROM acknowledgements WHERE ack_key=?",(key,)).fetchone(),now)
+                event(INCIDENT_EVENTS["ack"],AUTO_ACKNOWLEDGE,record["state"])
+                record["auto_acknowledged"]=True
             return record
         return await self._run(op)
 

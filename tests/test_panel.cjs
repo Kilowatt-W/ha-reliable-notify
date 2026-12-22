@@ -703,6 +703,22 @@ test('alarm card shows open incidents as bands, hides itself when none are open 
   }
 });
 
+test('incident history names automatic acknowledgement in German and English and keeps people verbatim',async()=>{
+  for(const [language,texts] of [['de',[/quittiert · automatisch, Ursache behoben$/,/automatisch erledigt · nach Wartezeit$/,/quittiert · Anna$/]],
+    ['en',[/acknowledged · automatically, cause gone$/,/closed automatically · after the waiting period$/,/acknowledged · Anna$/]]]){
+    const {dom,panel,box}=setup({dashboard:{acknowledgements:[{ack_key:'window',title:'Fenster',priority:'critical',next_step:0,created_at:1000}]},
+      incident_history:{events:[{action:'acknowledged',by:'auto_acknowledge',occurred_at:4000},{action:'closed',by:'auto_close',occurred_at:3000},
+        {action:'acknowledged',by:'Anna',occurred_at:2000}]}});
+    panel._hass.language=language;
+    await panel.incidents(box);
+    const history=box.querySelector('details');history.open=true;
+    history.dispatchEvent(new dom.window.Event('toggle'));await tick();
+    const entries=[...history.querySelectorAll('li')].map(li=>li.textContent);
+    assert.equal(entries.length,3);
+    texts.forEach((text,index)=>assert.match(entries[index],text));
+  }
+});
+
 test('alarm card options: compact, acknowledged state, admin escalation and invalid configuration',async()=>{
   const now=Date.now()/1000;
   const payload={permissions:{ack:true,snooze:true,escalate:true},incidents:[

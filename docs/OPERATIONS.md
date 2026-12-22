@@ -83,6 +83,29 @@ An acknowledged notification with an `incident` mapping becomes an incident that
 - Open incidents are kept regardless of priority; closed ones are removed after 30 days.
 - Watching the cause (3.7.0): `source_entity` (entity ID) with `problem_state` or `problem_states` (default `on`). Reliable Notify follows the entity itself: when it leaves the problem state for `resolve_after` seconds (default 0) the incident is resolved; when the problem returns while it is still unacknowledged it becomes active again (event action `reactivated`). `unavailable`/`unknown` never resolve anything. The waiting period is stored, and all watched entities are subscribed again and re-evaluated after an HA restart.
 - `auto_close_after` (seconds): a resolved incident that nobody acknowledged within this time is closed (event action `closed`). Not allowed for `critical` incidents.
+- `auto_acknowledge` (3.12.0, default `false`): the incident acknowledges itself as soon as the cause is gone – by `source_entity` (after `resolve_after`) or by `reliable_notify.resolve` – and is closed at once; pending reminders are cancelled. Also allowed for `critical`, because it is set deliberately per incident. History and event show `resolved` followed by `acknowledged` (by `auto_acknowledge`), both with state `closed` in the event. While the cause persists nothing changes: reminders and escalation run as usual. A closed incident is not reactivated when the problem returns; the automation has to report it again. For flapping sensors set `resolve_after`, so a short interruption does not end the incident. Do not use it for alarms somebody must have seen (e.g. a burner fault).
+
+```yaml
+action: reliable_notify.enqueue
+data:
+  title: Window alarm
+  message: The bathroom window has been open for 30 minutes.
+  recipients: [family]
+  priority: critical
+  dedup_key: window_bathroom
+  acknowledgement:
+    required: true
+    escalation:
+      - after: 1800
+        recipients: [family]
+  incident:
+    area: windows
+    source_entity: binary_sensor.window_bathroom
+    problem_state: 'on'
+    resolve_after: 30
+    auto_acknowledge: true
+```
+
 - Mirroring (3.8.0): `incident.mirror` (`none`, `persistent_notification`, `repairs`) or the option *Mirror open incidents by default*. The bell shows one entry per unacknowledged incident (`rn_<dedup_key>`); dismissing it acknowledges the incident (by `persistent_notification`, logged at info level). `persistent_notification.dismiss_all` (e.g. a clean-up automation after HA start) is not an acknowledgement: Reliable Notify shows the open incidents again (3.8.3). Limitation: if the bell holds only one entry, `dismiss_all` cannot be told apart from dismissing that entry. Repairs show an error (critical) or warning (warning) issue `incident_<dedup_key>`; info incidents get none. Entries are removed when the incident is acknowledged or closed and restored after an HA restart.
 - Per-area sensors (3.8.0): `sensor.reliable_notify_open_incidents_<area>` for every area used by an incident; new areas appear automatically.
 - The alarm card has a visual editor in the dashboard (areas, message types, minimum priority, snooze buttons, acknowledged incidents, confirmation, compact layout).

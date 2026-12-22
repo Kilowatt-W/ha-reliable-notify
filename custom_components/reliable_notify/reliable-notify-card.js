@@ -1203,6 +1203,7 @@ export const RN_VALUE_LABELS = {
   incident_action:{created:['gemeldet','reported'],acknowledged:['quittiert','acknowledged'],snoozed:['geschlummert','snoozed'],
     escalated:['eskaliert','escalated'],resolved:['behoben','resolved'],reopened:['wieder geöffnet','reopened'],
     reactivated:['wieder aktiv (Ursache erneut)','active again (cause returned)'],closed:['automatisch erledigt','closed automatically']},
+  incident_by:{auto_acknowledge:['automatisch, Ursache behoben','automatically, cause gone'],auto_close:['nach Wartezeit','after the waiting period']},
   status:{queued:['Wartend','Queued'],retry:['Erneuter Versuch','Retrying'],sent:['Gesendet','Sent'],dead:['Fehlgeschlagen','Failed'],
     expired:['Abgelaufen','Expired'],dead_expired:['Abgelaufen (fehlgeschlagen)','Expired (failed)'],cancelled:['Abgebrochen','Cancelled'],
     suppressed:['Unterdrückt','Suppressed'],replaced:['Ersetzt','Replaced'],cleared:['Geleert','Cleared'],deleted:['Gelöscht','Deleted'],
@@ -1238,7 +1239,7 @@ export function rnTranslate(hass, text, values={}) {
   return String(translated).replace(/\{(\w+)\}/g,(match,key)=>Object.hasOwn(values,key)?String(values[key]):match);
 }
 
-/* Reliable Notify v3.11.2 - interactive, admin-only Home Assistant Lovelace card. */
+/* Reliable Notify v3.12.0 - interactive, admin-only Home Assistant Lovelace card. */
 // Semantic styling is keyed by section/action, independent from translated labels.
 export const RN_SECTIONS = {
   messages:{icon:'mdi:bell-badge-outline',tone:'teal'},
