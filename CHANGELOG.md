@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.12.0
+- **Incidents that acknowledge themselves:** new option `incident.auto_acknowledge: true`. As soon as the cause is gone – the watched `source_entity` left the problem state for `resolve_after` seconds, or `reliable_notify.resolve` was called – the incident is acknowledged and closed at once and pending reminders are cancelled. Works for every priority including `critical` (for which `auto_close_after` stays refused), is off by default and set per incident. While the cause persists, reminders and escalation run as usual. Event and history show `resolved` followed by `acknowledged` (by `auto_acknowledge`); a manual acknowledgement keeps the person's name.
+- Panel: the incident history names automatic acknowledgement and automatic closing in German/English instead of the internal key.
+
 ## 3.11.2
 - Targets & people: own quiet hours are edited like the general ones – switch, time fields and one checkbox per priority – instead of text fields and a list with add/remove buttons. A note explains that they replace the general quiet hours. Stored values and YAML are unchanged.
 - The German help of the settings section describes the form fields introduced in 3.11.0.
