@@ -1,5 +1,8 @@
 # Changelog
 
+## 3.12.1
+- **Fix:** Companion app commands such as `clear_notification` that automations send through a Reliable Notify target no longer appear as notifications in *My notifications* and in *History of all notifications*, and no longer count in its 30-day total. Direct calls were already filtered. Entries recorded earlier disappear as well; delivery, the archive and the statistics are unchanged.
+
 ## 3.12.0
 - **Incidents that acknowledge themselves:** new option `incident.auto_acknowledge: true`. As soon as the cause is gone – the watched `source_entity` left the problem state for `resolve_after` seconds, or `reliable_notify.resolve` was called – the incident is acknowledged and closed at once and pending reminders are cancelled. Works for every priority including `critical` (for which `auto_close_after` stays refused), is off by default and set per incident. While the cause persists, reminders and escalation run as usual. Event and history show `resolved` followed by `acknowledged` (by `auto_acknowledge`); a manual acknowledgement keeps the person's name.
 - Panel: the incident history names automatic acknowledgement and automatic closing in German/English instead of the internal key.
