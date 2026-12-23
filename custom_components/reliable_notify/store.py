@@ -14,6 +14,14 @@ from pathlib import Path
 
 MAX_COMPLETED_ARCHIVE_BYTES = 32 * 1024 * 1024
 
+# Companion app commands: no notification a person sees.
+COMPANION_COMMANDS = frozenset({
+    "clear_notification", "remove_channel", "request_location_update", "clear_badge",
+    "update_complications", "update_widgets", "start_live_activity",
+})
+# Archive rows for the histories; the archive itself keeps sent commands.
+NO_COMMAND = "trim(message) NOT IN (" + ",".join(f"'{name}'" for name in sorted(COMPANION_COMMANDS)) + ")"
+
 def _ensure_companion_tag(payload, key):
     updated=dict(payload)
     nested=dict(updated.get("data") or {})
@@ -1082,11 +1090,11 @@ class QueueStore:
             con.row_factory = sqlite3.Row
             items = []
             if source in ("all", "reliable"):
-                for row in con.execute("""
+                for row in con.execute(f"""
                         SELECT id,title,target,action,priority,status,created_at,message_type,retention_days,
                                attempts,substr(message,1,160) AS excerpt
                         FROM message_archive
-                        WHERE (? = '' OR instr(lower(message),lower(?)) > 0
+                        WHERE {NO_COMMAND} AND (? = '' OR instr(lower(message),lower(?)) > 0
                                OR instr(lower(coalesce(title,'')),lower(?)) > 0)
                         ORDER BY created_at DESC,id DESC LIMIT ?""", (search, search, search, limit)):
                     item = dict(row)
@@ -1133,7 +1141,7 @@ class QueueStore:
                     SELECT id,title,substr(message,1,4000) AS message,target,action,priority,status,
                            created_at,attempts,message_type
                     FROM message_archive
-                    WHERE action!='reliable_notify.staged' AND {where}
+                    WHERE action!='reliable_notify.staged' AND {NO_COMMAND} AND {where}
                       AND (id=? OR ? = '' OR instr(lower(message),lower(?)) > 0
                            OR instr(lower(coalesce(title,'')),lower(?)) > 0)
                     ORDER BY (id=?) DESC,created_at DESC,id DESC LIMIT ?""",
@@ -1181,7 +1189,7 @@ class QueueStore:
             since = now - days * 86400
             total = con.execute("SELECT COUNT(*) FROM external_notifications WHERE occurred_at>=?",
                                 (since,)).fetchone()[0]
-            reliable = con.execute("SELECT COUNT(*) FROM message_archive WHERE created_at>=?",
+            reliable = con.execute(f"SELECT COUNT(*) FROM message_archive WHERE {NO_COMMAND} AND created_at>=?",
                                    (since,)).fetchone()[0]
             senders = [dict(row) for row in con.execute("""
                 SELECT origin_kind,origin_entity,MAX(origin_name) AS origin_name,COUNT(*) AS count,

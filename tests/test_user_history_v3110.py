@@ -157,6 +157,21 @@ class StoreTests(unittest.IsolatedAsyncioTestCase):
         foreign = await self.db.user_timeline(actions, targets, "", 1, 2)
         self.assertNotIn("secret for B", {i["message"] for i in foreign})
 
+    async def test_app_commands_are_no_notifications(self):
+        """3.12.1: clear_notification sent through a Reliable target is a command, not an entry."""
+        await self.fill()
+        await self.archive(9, "notify.mobile_app_phone_a", "phone_a", 1, " clear_notification ")
+        await self.archive(10, "notify.mobile_app_phone_a", "phone_a", 2, "Use clear_notification")
+        actions, targets = users.user_destinations("user_a", ROUTES, {}, APPS, PEOPLE)
+        # A command takes no place in the limited list and is not handed out by its id either.
+        newest = await self.db.user_timeline(actions, targets, "", 2, 9)
+        self.assertEqual([i["message"] for i in newest], ["direct A", "Use clear_notification"])
+        self.assertNotIn(9, {i["id"] for i in await self.db.user_timeline() if i["source"] == "reliable"})
+        reliable = {i["id"] for i in await self.db.timeline("reliable")}
+        self.assertEqual(reliable, {1, 2, 3, 4, 10})
+        self.assertEqual({i["id"] for i in await self.db.timeline("reliable", "clear_notification")}, {10})
+        self.assertEqual((await self.db.external_summary())["reliable"], 5)
+
     async def test_failed_attempts_are_counted_and_visible_with_their_cause(self):
         self.assertEqual(await self.db.recent_failures(), 0)
         job = await self.db.enqueue("m", None, "notify.phone", "info", 0, None, "always", 100)

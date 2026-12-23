@@ -15,6 +15,8 @@ from collections import deque
 from contextvars import ContextVar
 from urllib.parse import urlsplit, urlunsplit
 
+from .store import COMPANION_COMMANDS as COMMANDS
+
 DEFAULT_EXTERNAL = {"enabled": False, "retention_days": 30, "record_persistent": False, "excluded": []}
 MAX_EXTERNAL_ROWS = 2000
 MAX_TEXT = 2000
@@ -24,11 +26,6 @@ ANSWER_WINDOW = 24 * 3600
 MEMBER_WINDOW = 3.0   # seconds in which a notify group calls its members
 _SERVICE_ID = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 
-# Companion app commands: no notification a person sees.
-COMMANDS = frozenset({
-    "clear_notification", "remove_channel", "request_location_update", "clear_badge",
-    "update_complications", "update_widgets", "start_live_activity",
-})
 TARGET_KEYS = ("entity_id", "area_id", "device_id", "label_id", "floor_id")
 
 # True while Reliable Notify itself calls an action: tasks a legacy notify group
